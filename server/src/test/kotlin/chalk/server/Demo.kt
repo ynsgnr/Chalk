@@ -1,0 +1,37 @@
+package chalk.server
+
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
+import java.nio.file.Files
+
+/**
+ * Runs the server on the PC with fakes. CHALK_PORT (8080), CHALK_TOKEN (demo), CHALK_CALIBRATED (1).
+ * Test-only knob server on localhost:PORT+1: /knob?marker=46 (missing marker), /knob?residual=0.41,
+ * /knob?focus=3.0 (changed focus), /knob?reset=1, /knob?uncalibrate=1.
+ */
+fun main() {
+    val port = System.getenv("CHALK_PORT")?.toInt() ?: 8080
+    val token = System.getenv("CHALK_TOKEN") ?: "demo"
+    val dir = Files.createTempDirectory("chalk-demo").toFile()
+    val camera = FakeCamera(); val scanner = FakeScanner()
+    if (System.getenv("CHALK_CALIBRATED") != "0") Store(dir).saveCalib(FakeCalibrator().solve(List(20) { ByteArray(0) }, camera.settings))
+    startServer(camera, scanner, FAKE_PROBE, dir, token, port, FakeCalibrator())
+
+    HttpServer.create(InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), port + 1), 0).apply {
+        createContext("/knob") { ex ->
+            val q = (ex.requestURI.query ?: "").split('&').filter { '=' in it }.associate { it.substringBefore('=') to it.substringAfter('=') }
+            q["marker"]?.let { scanner.missing = setOf(it.toInt()) }
+            q["residual"]?.let { scanner.residualMm = it.toDouble() }
+            q["focus"]?.let { camera.settings = FAKE_SETTINGS.copy(focusDiopters = it.toFloat()) }
+            q["uncalibrate"]?.let { java.io.File(dir, "calib.json").delete() }
+            if (q["reset"] != null) {
+                scanner.missing = emptySet(); scanner.residualMm = 0.12; camera.settings = FAKE_SETTINGS
+                Store(dir).saveCalib(FakeCalibrator().solve(List(20) { ByteArray(0) }, FAKE_SETTINGS))
+            }
+            ex.sendResponseHeaders(204, -1); ex.close()
+        }
+        start()
+    }
+    println("Chalk demo: http://localhost:$port/?token=$token")
+    Thread.currentThread().join()
+}

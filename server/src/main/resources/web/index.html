@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chalk · Scan</title>
+<link rel="stylesheet" href="vendor/pico.min.css"><link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="chalk.css">
+<script defer src="common.js"></script><script defer src="scan.js"></script><script defer src="vendor/alpine.min.js"></script>
+<body class="app" x-data="scan">
+<aside>
+  <h1 class="mark">Chalk</h1>
+  <nav><a href="/" aria-current="page">Scan</a><a :href="$store.s.resultHref" href="result.html">Result</a><a href="history.html">History</a><a href="setup.html">Setup</a></nav>
+  <section class="recent"><h3>Recent</h3>
+    <template x-for="s in $store.s.scans.slice(0, 6)" :key="s.id"><a :href="'result.html?id=' + s.id"><img :src="'/scans/' + s.id + '/overlay.png'" alt="" loading="lazy"><span x-text="s.id"></span><span class="num dim" x-text="hhmm(s.timeMs)"></span></a></template>
+  </section>
+</aside>
+<main>
+  <div class="bar"><span class="chip" :class="$store.s.chip" role="status"><span aria-hidden="true" x-text="$store.s.icon"></span><span x-text="$store.s.label">Connecting...</span></span></div>
+  <div class="alerts">
+    <template x-for="f in $store.s.faults" :key="f.code"><div class="alert" :class="f.severity" role="alert"><b x-text="f.message + ': ' + f.action"></b><small x-text="'since ' + hhmm(f.sinceMs)"></small></div></template>
+    <template x-if="err && !$store.s.faults.some(f => f.message === err.message)"><div class="alert warn" role="alert"><b x-text="err.message + ': ' + err.action"></b></div></template>
+  </div>
+  <img class="viewfinder" src="preview.mjpg" alt="Live preview of the sheet">
+  <label class="toggle"><input type="checkbox" x-model="auto"> Auto-scan when the sheet is steady</label>
+  <button class="btn pri" :aria-disabled="busy || $store.s.blocked" @click="chalk()" x-text="busy ? 'Chalking...' : 'Chalk it!'">Chalk it!</button>
+</main>

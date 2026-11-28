@@ -1,0 +1,9 @@
+/* The only file that holds colour. Roles are in DESIGN.md. */
+:root {
+  --page: #12181a;
+  --bg: #1e2629; --panel: #273135; --line: #4a575c;
+  --chalk: #ecebe4; --dim: #a5aca9;
+  --accent: #ecebe4;                 /* interactive controls (filled) */
+  --measure: #e3d17c;                /* measurement values and dimension arrows only */
+  --ok: #5fbf7a; --caution: #e0a43a; --warn: #e5594f; /* status only, always with an icon and text */
+}

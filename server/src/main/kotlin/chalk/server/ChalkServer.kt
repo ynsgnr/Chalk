@@ -274,7 +274,9 @@ private class ChalkApp(
             Fault("calib_frames", "Only $n of $MIN_CALIB_FRAMES frames", "take more frames"))
         if (!busy.tryLock()) return fail(HttpStatusCode.Conflict, Fault("busy", "Camera is busy", "try again in a moment"))
         try {
-            val c = cal.solve(store.frameJpegs(), camera.settings)
+            val c = try { cal.solve(store.frameJpegs(), camera.settings) } catch (e: chalk.core.FaultException) {
+                return fail(HttpStatusCode.UnprocessableEntity, e.fault)
+            }
             if (c.rms > MAX_CALIB_RMS) return fail(HttpStatusCode.UnprocessableEntity, Fault("calib_rms",
                 String.format(Locale.ROOT, "Calibration error %.2f px > %.1f limit", c.rms, MAX_CALIB_RMS), "retake frames, hold the board flat"))
             store.saveCalib(c); store.clearFrames()

@@ -17,6 +17,7 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -24,6 +25,8 @@ import android.widget.TextView
 class MainActivity : Activity() {
     private val ui = Handler(Looper.getMainLooper())
     private lateinit var body: TextView
+    private lateinit var qr: ImageView
+    private var qrFor = ""
 
     private val tick = object : Runnable {
         override fun run() {
@@ -40,8 +43,14 @@ class MainActivity : Activity() {
         body = TextView(this).apply {
             setTextColor(Color.rgb(200, 200, 200)); textSize = 16f; typeface = Typeface.MONOSPACE
         }
+        qr = ImageView(this).apply { // tap the screen: full brightness for 30 s so a phone camera can read the QR
+            adjustViewBounds = true; setPadding(0, 0, 0, 32); contentDescription = "QR code for the web page"
+        }
         val root = LinearLayout(this).apply {
+            setOnClickListener { setBrightness(1f); ui.postDelayed({ setBrightness(0.01f) }, 30_000) }
             setBackgroundColor(Color.BLACK); gravity = Gravity.CENTER_VERTICAL; setPadding(48, 48, 48, 48)
+            orientation = LinearLayout.VERTICAL
+            addView(qr)
             addView(body)
             // Android 15 enforces edge-to-edge for targetSdk 35: keep content out of the system bars.
             setOnApplyWindowInsetsListener { v, insets ->
@@ -90,14 +99,20 @@ class MainActivity : Activity() {
         if (dpm.isLockTaskPermitted(packageName)) runCatching { startLockTask() }
     }
 
+    private fun setBrightness(b: Float) { window.attributes = window.attributes.apply { screenBrightness = b } }
+
     private fun render() {
         val d = deviceProbe(this).read()
+        val link = "${d.url}/?token=${Prefs.token(this)}"
+        if (link != qrFor && AppState.serviceUp) { // OpenCV natives are loaded by the service
+            runCatching { qr.setImageBitmap(qrBitmap(link)); qrFor = link }
+        }
         body.text = buildString {
             appendLine("Chalk")
             appendLine()
             appendLine("URL    ${d.url}")
             appendLine("token  ${Prefs.token(this@MainActivity)}")
-            appendLine("       (QR: TODO, open URL/?token=...)")
+            appendLine("       tap the screen for bright QR (30 s)")
             appendLine()
             appendLine("service      ${if (AppState.serviceUp) "running" else "not running"}")
             appendLine("last scan    ${AppState.lastScan}")

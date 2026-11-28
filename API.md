@@ -1,0 +1,21 @@
+# HTTP API (Ktor CIO, 0.0.0.0, token auth)
+
+Auth: `Authorization: Bearer <token>` or `?token=<token>` (the UI stores it from the QR/URL once, then uses a cookie). 401 otherwise.
+Errors are JSON `{ "code": "marker_missing", "message": "Marker 46 (bottom-right) not found", "action": "move the sheet or the light" }` with HTTP 422 (gate) / 409 (busy) / 404.
+
+| Method + path | Returns |
+|---|---|
+| `GET /status` | `{ chip: "ok"\|"caution"\|"warn", faults: [Fault], calibration: {state:"ok"\|"missing"\|"stale", rms, frames, ageS}, markersSeen: [44,45,46,47], settingsLocked: bool, lastScan: {id,timeMs}\|null, device: {batteryPct,tempC,url}, updatedMs }` |
+| `GET /capture.jpg` | one locked full-res JPEG (also writes meta.json); `X-Chalk-Meta` header = meta json |
+| `GET /preview.mjpg` | multipart MJPEG, low-res |
+| `POST /calib/frame` | adds a frame: `{accepted: bool, corners: n, total: n, reason?}` (reject < 20 corners) |
+| `POST /calib/solve` | writes calib.json `{matrix, distortion, rms, frames, settings}`; 422 if rms > 0.7 px or < 20 frames |
+| `POST /scan` | runs capture + scan; `{id}` on success, Fault (422) on gate failure (no DXF) |
+| `GET /scans` | `[{id, timeMs, widthMm, heightMm, holes, residualMm}]` newest first |
+| `GET /scans/{id}/{shape.dxf\|shape.svg\|measurements.json\|overlay.png\|rectified.png\|raw.jpg\|meta.json}` | the file |
+| `DELETE /scans/{id}` | 204 |
+
+Gates for `/scan`: all 4 markers (44 TL, 45 TR, 46 BR, 47 BL), marker residual <= 0.30 mm, capture settings == calibration settings.
+Gate messages (exact wording style): "Marker 46 (bottom-right) not found" / "move the sheet or the light"; "Residual 0.41 mm > 0.30 limit" / "flatten the sheet, check the light"; "Focus changed since calibration" / "recalibrate".
+Static UI is served at `/` (index = Scan) from `web/`; pages: `/` Scan, `/result.html?id=`, `/history.html`, `/setup.html`.
+Scan files: DXF in mm, origin top-left of sheet, LWPOLYLINE/CIRCLE/ARC. `measurements.json`: `{id, sheetMm:[210,297], pxPerMm:10, outline:{widthMm,heightMm,areaMm2}, holes:[{cxMm,cyMm,dMm}], residualMm}`.

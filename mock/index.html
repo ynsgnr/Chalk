@@ -1,0 +1,95 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chalk mock</title>
+<style>
+:root{--ui:"Atkinson Hyperlegible","Segoe UI",system-ui,sans-serif;
+  --bg:#1e2629; --panel:#273135; --line:#4a575c; --chalk:#ecebe4; --dim:#a5aca9;
+  --measure:#e3d17c;            /* role: measurement values and dimension arrows only */
+  --ok:#5fbf7a; --caution:#e0a43a; --warn:#e5594f; /* role: status only */
+  --accent:#ecebe4;             /* role: interactive controls (filled) */
+  --r:12px; --hand:"Patrick Hand","Segoe Print","Comic Sans MS",cursive; --mono:ui-monospace,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box} body{margin:0;background:#12181a;color:var(--chalk);font:17px var(--ui);display:flex;flex-wrap:wrap;gap:24px;padding:24px;justify-content:center}
+figure{margin:0}figcaption{color:var(--dim);font:14px var(--mono);margin-bottom:6px}
+.phone{width:360px;min-height:640px;background:var(--bg);border:1px solid var(--line);border-radius:18px;display:flex;flex-direction:column;overflow:hidden}
+main{flex:1;padding:14px;display:flex;flex-direction:column;gap:12px}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.chip{display:inline-flex;gap:8px;align-items:center;min-height:48px;padding:0 16px;border:2px solid;border-radius:99px;font-size:18px}
+.chip.ok{color:var(--ok)} .chip.caution{color:var(--caution)} .chip.warn{color:var(--warn)}
+.block{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px}
+.block h3{margin:0 0 6px;font-size:15px;color:var(--dim);font-weight:400;text-transform:uppercase;letter-spacing:.06em}
+.alert{border-left:6px solid;border-radius:var(--r);background:var(--panel);padding:12px}
+.alert.warn{border-color:var(--warn)} .alert.caution{border-color:var(--caution)}
+.alert b{display:block;font-weight:400} .alert small{color:var(--dim);font:13px var(--mono)}
+.btn{min-height:56px;border:0;border-radius:var(--r);background:var(--accent);color:var(--bg);font:26px var(--ui);width:100%}
+.btn[aria-disabled=true]{background:var(--line);color:var(--dim)}
+.btn.sec{background:none;color:var(--chalk);border:2px solid var(--line);font-size:18px;min-height:48px}
+.row{display:flex;justify-content:space-between;gap:8px;align-items:center;min-height:48px;border-bottom:1px solid var(--line)}
+.row:last-child{border:0} .row .num{color:var(--chalk)} .m{color:var(--measure)}
+.viewfinder{aspect-ratio:3/4;border:2px dashed var(--line);border-radius:var(--r);display:grid;place-items:center;color:var(--dim);text-align:center}
+nav{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line)}
+nav a{min-height:56px;display:grid;place-items:center;color:var(--dim);text-decoration:none;font-size:16px}
+nav a[aria-current]{color:var(--chalk);box-shadow:inset 0 3px var(--chalk)}
+.tools{display:flex;gap:8px}.tools .btn{font-size:16px;min-height:48px}
+svg{width:100%;display:block;background:var(--panel);border-radius:var(--r)}
+.hist{display:grid;grid-template-columns:64px 1fr auto;gap:12px;align-items:center;min-height:64px;padding:8px 0;border-bottom:1px solid var(--line)}
+.hist svg{width:64px;height:48px}
+details summary{min-height:48px;display:flex;align-items:center;color:var(--dim)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<svg width="0" height="0" style="position:absolute"><defs>
+  <filter id="chalk" x="-5%" y="-5%" width="110%" height="110%">
+    <feTurbulence type="fractalNoise" baseFrequency=".045" numOctaves="2" seed="3" result="n"/>
+    <feDisplacementMap in="SourceGraphic" in2="n" scale="3.5" result="d"/>
+    <feGaussianBlur in="d" stdDeviation="2.2" result="g"/>
+    <feMerge><feMergeNode in="g"/><feMergeNode in="d"/></feMerge>
+  </filter>
+  <marker id="ar" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto-start-reverse"><path d="M1 1L7 4L1 7" fill="none" stroke="#e3d17c" stroke-width="1.4"/></marker>
+</defs></svg>
+
+<figure><figcaption>1 Scan · all fine</figcaption><div class="phone"><main>
+  <div><span class="chip ok" role="status"><span aria-hidden="true">✓</span> Ready · sheet seen</span></div>
+  <div class="viewfinder">live preview<br><small class="num">auto-scan in 2 s if steady</small></div>
+  <button class="btn">Chalk it!</button>
+</main><nav><a aria-current="page">Scan</a><a>Result</a><a>History</a><a>Setup</a></nav></div></figure>
+
+<figure><figcaption>2 Scan · fault (button blocked)</figcaption><div class="phone"><main>
+  <div><span class="chip warn" role="status"><span aria-hidden="true">■</span> Can't scan</span></div>
+  <div class="alert warn" role="alert"><b>Marker 46 (bottom-right) not found: move the sheet or the light</b><small>since 14:05 · no DXF until all 4 markers seen</small></div>
+  <div class="viewfinder">live preview</div>
+  <button class="btn" aria-disabled="true">Chalk it!</button>
+</main><nav><a aria-current="page">Scan</a><a>Result</a><a>History</a><a>Setup</a></nav></div></figure>
+
+<figure><figcaption>3 Result · outline + 2-click measure</figcaption><div class="phone"><main>
+  <div><span class="chip ok" role="status"><span aria-hidden="true">✓</span> Scan 0042 · 0.12 mm resid.</span></div>
+  <svg viewBox="0 0 320 240" role="img" aria-label="Part outline, 100 by 60 mm, two holes of 8 mm">
+    <g filter="url(#chalk)" fill="none" stroke="#ecebe4" stroke-width="3" stroke-linecap="round" stroke-dasharray="16 3 7 3">
+      <rect x="50" y="60" width="220" height="132" rx="8"/><circle cx="88" cy="126" r="14"/><circle cx="232" cy="126" r="14"/></g>
+    <g stroke="#e3d17c" stroke-width="1.6" fill="none" marker-start="url(#ar)" marker-end="url(#ar)" filter="url(#chalk)">
+      <path d="M50 40H270"/><path d="M296 60V192"/></g>
+    <g fill="#e3d17c" font-family="ui-monospace,monospace" font-size="15" text-anchor="middle">
+      <text x="160" y="32">100.04 mm</text><text x="300" y="130" transform="rotate(90 300 130)">60.02 mm</text><text x="88" y="168">Ø8.01</text></g>
+  </svg>
+  <div class="tools"><button class="btn sec">Chalk ✓</button><button class="btn sec">Measure</button><button class="btn sec">Reset view</button></div>
+  <div class="block"><div class="row"><span>Measured</span><span class="num m">47.31 mm</span></div></div>
+  <div class="tools"><button class="btn sec">DXF</button><button class="btn sec">SVG</button><button class="btn sec">JSON</button><button class="btn sec">PNG</button></div>
+</main><nav><a>Scan</a><a aria-current="page">Result</a><a>History</a><a>Setup</a></nav></div></figure>
+
+<figure><figcaption>4 History</figcaption><div class="phone"><main>
+  <div class="block"><h3>Scans</h3>
+    <div class="hist"><svg viewBox="0 0 64 48"><rect x="8" y="10" width="48" height="28" fill="none" stroke="#ecebe4" stroke-dasharray="6 2"/></svg><div>0042<br><small class="num" style="color:var(--dim)">2026-11-28 14:07</small></div><button class="btn sec" style="width:auto;padding:0 14px">Open</button></div>
+    <div class="hist"><svg viewBox="0 0 64 48"><circle cx="32" cy="24" r="18" fill="none" stroke="#ecebe4" stroke-dasharray="6 2"/></svg><div>0041<br><small class="num" style="color:var(--dim)">2026-11-28 13:52</small></div><button class="btn sec" style="width:auto;padding:0 14px">Open</button></div>
+  </div>
+  <div class="block" style="text-align:center;color:var(--dim)">(empty state) Nothing chalked yet</div>
+</main><nav><a>Scan</a><a>Result</a><a aria-current="page">History</a><a>Setup</a></nav></div></figure>
+
+<figure><figcaption>5 Setup · fault opens detail</figcaption><div class="phone"><main>
+  <div><span class="chip caution" role="status"><span aria-hidden="true">▲</span> Recalibrate</span></div>
+  <div class="alert caution" role="alert"><b>Focus changed since calibration: recalibrate</b><small>since 13:40 · scans are blocked until then</small>
+    <button class="btn sec" style="margin-top:8px">Calibrate (0/20 frames)</button></div>
+  <details><summary>Device &amp; server (all fine)</summary>
+    <div class="block"><div class="row"><span>URL</span><span class="num">http://192.168.1.50:8080</span></div>
+    <div class="row"><span>Battery</span><span class="num">87 %</span></div>
+    <div class="row"><span>Temp</span><span class="num">34.1 °C</span></div></div></details>
+</main><nav><a>Scan</a><a>Result</a><a>History</a><a aria-current="page">Setup</a></nav></div></figure>

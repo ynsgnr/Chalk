@@ -1,0 +1,20 @@
+{
+  "dictionary": "DICT_4X4_50",
+  "squares_x": 7,
+  "squares_y": 10,
+  "square_length_mm": 24.0,
+  "marker_length_mm": 18.0,
+  "board_size_mm": [
+    168.0,
+    240.0
+  ],
+  "corner_marker_ids": [
+    40,
+    41,
+    42,
+    43
+  ],
+  "corner_marker_size_mm": 40.0,
+  "note": "Replace square/marker length with calipered values after printing. Marker length scales with square length (ratio 0.75).",
+  "layout_check_pixel_mismatch_vs_opencv": 0.0
+}

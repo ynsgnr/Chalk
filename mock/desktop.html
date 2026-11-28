@@ -1,0 +1,72 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chalk desktop mock</title>
+<style>
+:root{--ui:"Atkinson Hyperlegible","Segoe UI",system-ui,sans-serif;--bg:#1e2629;--panel:#273135;--line:#4a575c;--chalk:#ecebe4;--dim:#a5aca9;--measure:#e3d17c;
+--ok:#5fbf7a;--caution:#e0a43a;--warn:#e5594f;--accent:#ecebe4;--r:12px;
+--hand:"Patrick Hand","Segoe Print","Comic Sans MS",cursive;--mono:ui-monospace,Menlo,Consolas,monospace}
+*{box-sizing:border-box}body{margin:0;background:#12181a;color:var(--chalk);font:17px var(--ui);padding:20px;display:grid;gap:28px}
+figcaption{color:var(--dim);font:14px var(--mono);margin-bottom:6px}figure{margin:0}
+.app{display:grid;grid-template-columns:220px 1fr 300px;height:640px;background:var(--bg);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.app.two{grid-template-columns:220px 1fr}
+aside{border-right:1px solid var(--line);padding:14px;display:flex;flex-direction:column;gap:6px}
+aside h1{margin:0 0 8px;font:26px "Patrick Hand","Segoe Print",cursive}aside h3{margin:14px 0 4px;font:13px var(--mono);color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
+aside a{min-height:44px;display:flex;align-items:center;padding:0 12px;border-radius:var(--r);color:var(--dim)}
+aside a[aria-current]{background:var(--panel);color:var(--chalk);box-shadow:inset 3px 0 var(--chalk)}
+.h{display:grid;grid-template-columns:48px 1fr auto;gap:8px;align-items:center;min-height:48px;font-size:15px}
+.h svg{width:48px;height:36px}.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.main{padding:14px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.bar{display:flex;gap:12px;align-items:center;justify-content:space-between}
+.chip{display:inline-flex;gap:8px;align-items:center;min-height:44px;padding:0 16px;border:2px solid;border-radius:99px;font-size:18px}
+.chip.ok{color:var(--ok)}.chip.warn{color:var(--warn)}
+.canvas{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);display:grid;place-items:center;min-height:0}
+.canvas svg{width:100%;height:100%}
+.tools{display:flex;gap:8px}
+.btn{min-height:48px;padding:0 20px;border:2px solid var(--line);border-radius:var(--r);background:none;color:var(--chalk);font:18px var(--ui)}
+.btn.pri{background:var(--accent);color:var(--bg);border-color:var(--accent);font-size:26px;min-height:56px}
+.btn[aria-disabled=true]{background:var(--line);color:var(--dim);border-color:var(--line)}
+.side{border-left:1px solid var(--line);padding:14px;display:flex;flex-direction:column;gap:12px}
+.block{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px}
+.block h3{margin:0 0 6px;font:13px var(--mono);color:var(--dim);text-transform:uppercase;letter-spacing:.06em;font-weight:400}
+.row{display:flex;justify-content:space-between;min-height:36px;align-items:center;border-bottom:1px solid var(--line)}.row:last-child{border:0}.m{color:var(--measure)}
+.alert{border-left:6px solid var(--warn);border-radius:var(--r);background:var(--panel);padding:12px}.alert small{display:block;color:var(--dim);font:13px var(--mono)}
+.mark{position:absolute}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<svg width="0" height="0" style="position:absolute"><defs>
+<filter id="chalk" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency=".045" numOctaves="2" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="3.5" result="d"/><feGaussianBlur in="d" stdDeviation="2.2" result="g"/><feMerge><feMergeNode in="g"/><feMergeNode in="d"/></feMerge></filter>
+<marker id="ar" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto-start-reverse"><path d="M1 1L7 4L1 7" fill="none" stroke="#e3d17c" stroke-width="1.4"/></marker>
+</defs></svg>
+
+<figure><figcaption>Desktop · Result (rail + canvas + inspector)</figcaption>
+<div class="app">
+ <aside><h1>Chalk</h1><a>Scan</a><a aria-current="page">Result</a><a>History</a><a>Setup</a>
+  <h3>Recent</h3>
+  <div class="h"><svg viewBox="0 0 48 36"><rect x="6" y="8" width="36" height="20" fill="none" stroke="#ecebe4" stroke-dasharray="5 2"/></svg><span>0042</span><span class="num" style="color:var(--dim)">14:07</span></div>
+  <div class="h"><svg viewBox="0 0 48 36"><circle cx="24" cy="18" r="13" fill="none" stroke="#ecebe4" stroke-dasharray="5 2"/></svg><span>0041</span><span class="num" style="color:var(--dim)">13:52</span></div>
+ </aside>
+ <div class="main">
+  <div class="bar"><span class="chip ok" role="status"><span aria-hidden="true">✓</span> Scan 0042 · 0.12 mm residual</span>
+   <div class="tools"><button class="btn">Chalk ✓</button><button class="btn">Measure</button><button class="btn">Reset view</button></div></div>
+  <div class="canvas"><svg viewBox="0 0 640 400" role="img" aria-label="Part outline 100 by 60 mm with two 8 mm holes">
+   <g filter="url(#chalk)" fill="none" stroke="#ecebe4" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="18 3 8 3"><rect x="120" y="110" width="400" height="240" rx="10"/><circle cx="195" cy="230" r="26"/><circle cx="445" cy="230" r="26"/></g>
+   <g stroke="#e3d17c" stroke-width="1.8" fill="none" marker-start="url(#ar)" marker-end="url(#ar)" filter="url(#chalk)"><path d="M120 80H520"/><path d="M560 110V350"/></g>
+   <g fill="#e3d17c" font-family="ui-monospace,monospace" font-size="18" text-anchor="middle"><text x="320" y="70">100.04 mm</text><text x="580" y="230" transform="rotate(90 580 230)">60.02 mm</text><text x="195" y="285">Ø8.01</text><text x="445" y="285">Ø7.98</text></g></svg></div>
+ </div>
+ <div class="side">
+  <div class="block"><h3>Measured</h3><div class="row"><span>2-click</span><span class="num m">47.31 mm</span></div></div>
+  <div class="block"><h3>Part</h3><div class="row"><span>Width</span><span class="num m">100.04 mm</span></div><div class="row"><span>Height</span><span class="num m">60.02 mm</span></div><div class="row"><span>Holes</span><span class="num m">2 · Ø8.0</span></div></div>
+  <div class="block"><h3>Download</h3><div class="tools" style="flex-wrap:wrap"><button class="btn">DXF</button><button class="btn">SVG</button><button class="btn">JSON</button><button class="btn">PNG</button></div></div>
+ </div>
+</div></figure>
+
+<figure><figcaption>Desktop · Scan with a fault (no inspector)</figcaption>
+<div class="app two">
+ <aside><h1>Chalk</h1><a aria-current="page">Scan</a><a>Result</a><a>History</a><a>Setup</a></aside>
+ <div class="main">
+  <div class="bar"><span class="chip warn" role="status"><span aria-hidden="true">■</span> Can't scan</span></div>
+  <div class="alert" role="alert">Marker 46 (bottom-right) not found: move the sheet or the light<small>since 14:05 · no DXF until all 4 markers are seen</small></div>
+  <div class="canvas" style="color:var(--dim)">live preview</div>
+  <button class="btn pri" aria-disabled="true">Chalk it!</button>
+ </div>
+</div></figure>

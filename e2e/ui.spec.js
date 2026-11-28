@@ -1,0 +1,93 @@
+const { test, expect, request } = require('@playwright/test');
+const PORT = process.env.CHALK_PORT || '8099';
+const KNOB = `http://127.0.0.1:${Number(PORT) + 1}/knob`;
+const knob = async (q) => (await request.newContext()).get(`${KNOB}?${q}`);
+const open = (page, path = '/') => page.goto(`${path}${path.includes('?') ? '&' : '?'}token=demo`, { waitUntil: 'domcontentloaded' });
+const chip = page => page.getByRole('status');
+
+test.beforeEach(async ({ request: r }) => {
+  await knob('reset=1');
+  for (const s of await (await r.get('/scans?token=demo')).json()) await r.delete(`/scans/${s.id}?token=demo`);
+});
+
+test('fine: green chip, enabled button, no CDN refs', async ({ page, request: r }) => {
+  await open(page);
+  await expect(chip(page)).toHaveClass(/ok/);
+  await expect(chip(page)).toContainText('Ready');
+  await expect(page.getByRole('button', { name: 'Chalk it!' })).toHaveAttribute('aria-disabled', 'false');
+  for (const p of ['/', '/result.html', '/history.html', '/setup.html']) {
+    const html = await (await r.get(`${p}?token=demo`)).text();
+    expect(html).not.toMatch(/(src|href)=["']https?:\/\//);
+  }
+});
+
+test('missing marker shows exact alert and blocks button', async ({ page }) => {
+  await knob('marker=46');
+  await open(page);
+  await expect(chip(page)).toHaveClass(/warn/);
+  await expect(chip(page)).toContainText("Can't scan");
+  await expect(page.getByRole('alert').first()).toHaveText(/Marker 46 \(bottom-right\) not found: move the sheet or the light/);
+  await expect(page.getByRole('button', { name: 'Chalk it!' })).toHaveAttribute('aria-disabled', 'true');
+});
+
+test('changed focus is caution with recalibrate text', async ({ page }) => {
+  await knob('focus=3.5');
+  await open(page);
+  await expect(chip(page)).toHaveClass(/caution/);
+  await expect(page.getByRole('alert').first()).toHaveText(/Focus changed since calibration: recalibrate/);
+});
+
+test('residual gate shows its alert after Chalk it!, no result page', async ({ page }) => {
+  await knob('residual=0.41');
+  await open(page);
+  await expect(chip(page)).toHaveClass(/ok/);
+  await page.getByRole('button', { name: 'Chalk it!' }).click();
+  await expect(page.getByRole('alert').first()).toHaveText(/Residual 0.41 mm > 0.30 limit: flatten the sheet, check the light/);
+  expect(page.url()).not.toContain('result.html');
+});
+
+test('empty history, then scan -> result with downloads, then history row', async ({ page }) => {
+  await open(page, '/history.html');
+  await expect(page.getByText('Nothing chalked yet')).toBeVisible();
+  await open(page);
+  await expect(chip(page)).toHaveClass(/ok/);
+  await page.getByRole('button', { name: 'Chalk it!' }).click();
+  await page.waitForURL(/result\.html\?id=\d+/);
+  const id = new URL(page.url()).searchParams.get('id');
+  await expect(page.locator('#dl-dxf')).toHaveAttribute('href', `/scans/${id}/shape.dxf`);
+  await expect(page.locator('#dl-svg')).toHaveAttribute('href', `/scans/${id}/shape.svg`);
+  await expect(page.locator('#dl-json')).toHaveAttribute('href', `/scans/${id}/measurements.json`);
+  await expect(page.locator('#dl-png')).toHaveAttribute('href', `/scans/${id}/rectified.png`);
+  await expect(chip(page)).toContainText(`Scan ${id}`);
+  // chalk toggle and 2-click measure
+  const toggle = page.getByRole('button', { name: /^Chalk/ });
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await page.getByRole('button', { name: 'Measure' }).click();
+  const box = await page.locator('.stage > svg').boundingBox();
+  await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.5);
+  await page.mouse.click(box.x + box.width * 0.7, box.y + box.height * 0.5);
+  await expect(page.locator('.side .num.m').first()).toHaveText(/^\d+\.\d\d mm$/);
+  await open(page, '/history.html');
+  await expect(page.locator('.hist')).toHaveCount(1);
+  await expect(page.getByText('Nothing chalked yet')).toBeHidden();
+});
+
+test('setup is collapsed when fine, open on fault', async ({ page }) => {
+  await open(page, '/setup.html');
+  await expect(chip(page)).toHaveClass(/ok/);
+  await expect(page.locator('details')).toHaveJSProperty('open', false);
+  await knob('focus=3.5');
+  await expect(page.locator('details')).toHaveJSProperty('open', true, { timeout: 5000 });
+  await expect(page.getByRole('button', { name: /Calibrate \(\d+\/20 frames\)/ })).toBeVisible();
+});
+
+for (const p of ['/', '/result.html', '/history.html', '/setup.html']) {
+  test(`no horizontal overflow at 360 px: ${p}`, async ({ page }) => {
+    await open(page, p);
+    await page.waitForTimeout(500);
+    const [sw, cw] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
+    expect(sw).toBeLessThanOrEqual(cw);
+  });
+}

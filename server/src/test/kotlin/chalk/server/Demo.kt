@@ -27,6 +27,8 @@ fun main() {
             if (q["reset"] != null) {
                 scanner.missing = emptySet(); scanner.residualMm = 0.12; camera.settings = FAKE_SETTINGS
                 Store(dir).saveCalib(FakeCalibrator().solve(List(20) { ByteArray(0) }, FAKE_SETTINGS))
+                // a good scan clears the remembered residual fault
+                (java.net.URL("http://localhost:$port/scan?token=$token").openConnection() as java.net.HttpURLConnection).apply { requestMethod = "POST"; responseCode }
             }
             ex.sendResponseHeaders(204, -1); ex.close()
         }

@@ -16,7 +16,7 @@
     <template x-if="msg"><div class="alert caution" role="alert"><b x-text="msg"></b></div></template>
   </div>
   <div class="block" x-show="$store.s.cal.state && $store.s.cal.state !== 'ok'" x-cloak>
-    <button class="btn" id="calib" @click="frame()" :aria-disabled="busy" x-text="'Calibrate (' + n + '/20 frames)'">Calibrate (0/20 frames)</button>
+    <button class="btn" id="calib" @click="frame()" :aria-disabled="busy ? 'true' : 'false'" x-text="'Calibrate (' + n + '/20 frames)'">Calibrate (0/20 frames)</button>
     <button class="btn" id="solve" x-show="n >= 20" @click="solve()">Solve</button>
   </div>
   <details :open="$store.s.attention">

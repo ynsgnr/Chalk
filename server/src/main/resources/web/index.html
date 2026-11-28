@@ -20,5 +20,5 @@
   </div>
   <img class="viewfinder" src="preview.mjpg" alt="Live preview of the sheet">
   <label class="toggle"><input type="checkbox" x-model="auto"> Auto-scan when the sheet is steady</label>
-  <button class="btn pri" :aria-disabled="busy || $store.s.blocked" @click="chalk()" x-text="busy ? 'Chalking...' : 'Chalk it!'">Chalk it!</button>
+  <button class="btn pri" :aria-disabled="(busy || $store.s.blocked) ? 'true' : 'false'" @click="chalk()" x-text="busy ? 'Chalking...' : 'Chalk it!'">Chalk it!</button>
 </main>

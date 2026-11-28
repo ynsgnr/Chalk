@@ -4,6 +4,8 @@ import chalk.core.Calib
 import chalk.core.CaptureSettings
 import kotlinx.serialization.json.*
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /** Everything on disk under dataDir: calib.json, calib_frames/, scans/<id>/. */
 class Store(private val dir: File) {
@@ -11,27 +13,45 @@ class Store(private val dir: File) {
     private val frames = File(dir, "calib_frames").apply { mkdirs() }
     private val calibFile = File(dir, "calib.json")
 
-    fun nextId(): String =
-        ((scans.list()?.mapNotNull { it.toIntOrNull() }?.maxOrNull() ?: 0) + 1).toString().padStart(4, '0')
+    private val idFile = File(dir, "last_id")
+    private var lastId = maxOf(scans.list()?.mapNotNull { it.toIntOrNull() }?.maxOrNull() ?: 0, idFile.takeIf { it.isFile }?.readText()?.trim()?.toIntOrNull() ?: 0)
+
+    /** Latest scan (id, timeMs), kept in memory so /status never walks the disk. */
+    @Volatile var lastScan: Pair<String, Long>? = history().firstOrNull()?.jsonObject?.let { it["id"]!!.jsonPrimitive.content to it["timeMs"]!!.jsonPrimitive.long }
+        private set
+
+    /** Ids only grow: a deleted id is never reused. */
+    @Synchronized fun nextId(): String {
+        lastId++
+        atomicWrite(idFile, lastId.toString().toByteArray())
+        return lastId.toString().padStart(4, '0')
+    }
 
     /** Only digit ids are accepted, so a request can never leave the scans dir. */
     fun scanDir(id: String): File? =
         if (id.matches(Regex("\\d{4,9}"))) File(scans, id).takeIf { it.isDirectory } else null
 
+    /** Written to a temp dir and renamed, so a crash never leaves a half scan in the history. */
     fun saveScan(id: String, raw: ByteArray, meta: JsonObject, files: Map<String, ByteArray>) {
-        val d = File(scans, id).apply { mkdirs() }
-        File(d, "raw.jpg").writeBytes(raw)
-        File(d, "meta.json").writeText(meta.toString())
-        files.forEach { (name, bytes) -> File(d, name.substringAfterLast('/')).writeBytes(bytes) }
+        val tmp = File(scans, ".tmp-$id").apply { deleteRecursively(); mkdirs() }
+        File(tmp, "raw.jpg").writeBytes(raw)
+        File(tmp, "meta.json").writeText(meta.toString())
+        files.forEach { (name, bytes) -> File(tmp, name.substringAfterLast('/')).writeBytes(bytes) }
+        Files.move(tmp.toPath(), File(scans, id).toPath(), StandardCopyOption.ATOMIC_MOVE)
+        lastScan = id to (meta["timeMs"]?.jsonPrimitive?.long ?: System.currentTimeMillis())
     }
 
-    fun saveLastCapture(meta: String) = File(dir, "last_capture.json").writeText(meta)
+    fun saveLastCapture(meta: String) = atomicWrite(File(dir, "last_capture.json"), meta.toByteArray())
 
-    fun deleteScan(id: String): Boolean = scanDir(id)?.deleteRecursively() ?: false
+    fun deleteScan(id: String): Boolean {
+        val ok = scanDir(id)?.deleteRecursively() ?: false
+        if (ok && lastScan?.first == id) lastScan = history().firstOrNull()?.jsonObject?.let { it["id"]!!.jsonPrimitive.content to it["timeMs"]!!.jsonPrimitive.long }
+        return ok
+    }
 
     /** History, newest first. */
     fun history(): JsonArray = JsonArray(
-        (scans.list() ?: emptyArray()).filter { scanDir(it) != null }.sortedDescending().map { id ->
+        (scans.list() ?: emptyArray()).filter { scanDir(it) != null }.sortedByDescending { it.toInt() }.map { id ->
             val d = File(scans, id)
             val meta = readJson(File(d, "meta.json"))
             val m = readJson(File(d, "measurements.json"))
@@ -56,11 +76,11 @@ class Store(private val dir: File) {
 
     fun calibAgeS(): Long = (System.currentTimeMillis() - calibFile.lastModified()) / 1000
 
-    fun saveCalib(c: Calib) = calibFile.writeText(buildJsonObject {
+    fun saveCalib(c: Calib) = atomicWrite(calibFile, buildJsonObject {
         put("matrix", JsonArray(c.matrix.map { JsonPrimitive(it) }))
         put("distortion", JsonArray(c.distortion.map { JsonPrimitive(it) }))
         put("rms", c.rms); put("frames", c.frames); put("settings", settingsJson(c.settings))
-    }.toString())
+    }.toString().toByteArray())
 
     fun addFrame(jpeg: ByteArray): Int {
         File(frames, "%03d.jpg".format(frameCount() + 1)).writeBytes(jpeg)
@@ -69,6 +89,12 @@ class Store(private val dir: File) {
     fun frameCount(): Int = frames.list()?.size ?: 0
     fun frameJpegs(): List<ByteArray> = (frames.listFiles() ?: emptyArray()).sortedBy { it.name }.map { it.readBytes() }
     fun clearFrames() { frames.listFiles()?.forEach { it.delete() } }
+
+    private fun atomicWrite(f: File, bytes: ByteArray) {
+        val tmp = File(f.parentFile, f.name + ".tmp")
+        tmp.writeBytes(bytes)
+        Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    }
 
     private fun readJson(f: File): JsonObject? =
         runCatching { Json.parseToJsonElement(f.readText()).jsonObject }.getOrNull()

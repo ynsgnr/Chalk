@@ -14,7 +14,8 @@ class RoutesTest {
     private val scanner = FakeScanner()
     private val dir = Files.createTempDirectory("chalk-test").toFile()
     private val port = ServerSocket(0).use { it.localPort }
-    private val server = startServer(camera, scanner, FAKE_PROBE, dir, "secret", port, FakeCalibrator())
+    private val calibrator = FakeCalibrator()
+    private var server = startServer(camera, scanner, FAKE_PROBE, dir, "secret", port, calibrator)
     private val http = HttpClient.newHttpClient()
 
     @AfterTest fun stop() { server.stop(); dir.deleteRecursively() }
@@ -30,9 +31,11 @@ class RoutesTest {
     @Test fun authRequiredAndAcceptedAsHeaderQueryOrCookie() {
         assertEquals(401, call("GET", "/status", auth = false).statusCode())
         assertEquals(401, call("GET", "/status?token=nope", auth = false).statusCode())
-        val q = call("GET", "/status?token=secret", auth = false)
-        assertEquals(200, q.statusCode())
-        assertTrue(q.headers().firstValue("Set-Cookie").get().startsWith("chalk_token=secret"))
+        val q = call("GET", "/history.html?token=secret&x=1", auth = false)
+        assertEquals(302, q.statusCode())
+        assertEquals("/history.html?x=1", q.headers().firstValue("Location").get())
+        val cookie = q.headers().firstValue("Set-Cookie").get()
+        assertTrue(cookie.startsWith("chalk_token=secret") && cookie.contains("Max-Age=2592000"), cookie)
         assertEquals(200, call("GET", "/status").statusCode())
     }
 
@@ -113,5 +116,96 @@ class RoutesTest {
     @Test fun solveNeedsTwentyFrames() {
         call("POST", "/calib/frame")
         assertEquals(422, call("POST", "/calib/solve").statusCode())
+    }
+
+    @Test fun everythingNeedsAToken() {
+        for (p in listOf("/", "/vendor/alpine.min.js", "/preview.mjpg", "/capture.jpg", "/scans", "/scans/0001/raw.jpg"))
+            assertEquals(401, call("GET", p, auth = false).statusCode(), p)
+        assertEquals(401, call("POST", "/scan", auth = false).statusCode())
+    }
+
+    @Test fun securityHeaders() {
+        val h = call("GET", "/").headers()
+        assertEquals("nosniff", h.firstValue("X-Content-Type-Options").get())
+        assertEquals("no-referrer", h.firstValue("Referrer-Policy").get())
+        assertTrue(h.firstValue("Content-Security-Policy").get().startsWith("default-src 'self'"))
+    }
+
+    @Test fun cookieWritesNeedSameOriginOrHeader() {
+        calibrate()
+        fun post(vararg hs: String): Int {
+            val b = HttpRequest.newBuilder(URI("http://localhost:$port/scan")).POST(HttpRequest.BodyPublishers.noBody())
+            b.header("Cookie", "chalk_token=secret"); if (hs.isNotEmpty()) b.headers(*hs)
+            return http.send(b.build(), HttpResponse.BodyHandlers.ofByteArray()).statusCode()
+        }
+        assertEquals(403, post())
+        assertEquals(403, post("Origin", "http://evil.example"))
+        assertEquals(200, post("Origin", "http://localhost:$port"))
+        assertEquals(200, post("X-Requested-With", "fetch"))
+    }
+
+    @Test fun traversalIsRefused() {
+        for (path in listOf("/%2e%2e/build.gradle.kts", "/..%2fbuild.gradle.kts", "/%2e%2e%2f%2e%2e%2fetc/passwd", "/vendor/..%5c..%5cx", "/scans/%2e%2e/raw.jpg")) {
+            java.net.Socket("localhost", port).use { sock ->
+                sock.getOutputStream().write("GET $path HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer secret\r\nConnection: close\r\n\r\n".toByteArray())
+                val reply = String(sock.getInputStream().readBytes())
+                assertTrue(reply.startsWith("HTTP/1.1 404") || reply.startsWith("HTTP/1.1 400"), "$path -> ${reply.lineSequence().first()}")
+                assertFalse(reply.contains("plugins {"), path)
+            }
+        }
+    }
+
+    @Test fun secondScanWhileBusyIs409() {
+        calibrate(); camera.captureDelayMs = 600
+        fun async() = http.sendAsync(HttpRequest.newBuilder(URI("http://localhost:$port/scan")).header("Authorization", "Bearer secret")
+            .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofByteArray())
+        val a = async(); Thread.sleep(150); val b = async()
+        assertEquals(listOf(200, 409), listOf(a.get().statusCode(), b.get().statusCode()).sorted())
+        assertEquals(1, json(call("GET", "/scans")).jsonArray.size)
+    }
+
+    @Test fun calibrationRejectsFewCornersAndHighRms() {
+        calibrator.corners = 12
+        val r = json(call("POST", "/calib/frame")).jsonObject
+        assertEquals(false, r["accepted"]!!.jsonPrimitive.boolean)
+        assertEquals(0, r["total"]!!.jsonPrimitive.int)
+        calibrator.corners = 40; calibrator.rms = 0.9
+        repeat(20) { call("POST", "/calib/frame") }
+        val s = call("POST", "/calib/solve")
+        assertEquals(422, s.statusCode())
+        assertEquals("calib_rms", json(s).jsonObject["code"]!!.jsonPrimitive.content)
+        assertEquals("missing", json(call("GET", "/status")).jsonObject["calibration"]!!.jsonObject["state"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun dataSurvivesRestartAndIdsNeverRepeat() {
+        calibrate()
+        val first = json(call("POST", "/scan")).jsonObject["id"]!!.jsonPrimitive.content
+        call("DELETE", "/scans/$first")
+        server.stop()
+        val port2 = ServerSocket(0).use { it.localPort }
+        server = startServer(camera, scanner, FAKE_PROBE, dir, "secret", port2, calibrator)
+        fun get(p: String) = http.send(HttpRequest.newBuilder(URI("http://localhost:$port2$p")).header("Authorization", "Bearer secret").build(), HttpResponse.BodyHandlers.ofByteArray())
+        assertEquals("ok", Json.parseToJsonElement(String(get("/status").body())).jsonObject["calibration"]!!.jsonObject["state"]!!.jsonPrimitive.content)
+        val again = http.send(HttpRequest.newBuilder(URI("http://localhost:$port2/scan")).header("Authorization", "Bearer secret").POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofByteArray())
+        val second = Json.parseToJsonElement(String(again.body())).jsonObject["id"]!!.jsonPrimitive.content
+        assertTrue(second.toInt() > first.toInt(), "$first then $second")
+        val hist = Json.parseToJsonElement(String(get("/scans").body())).jsonArray
+        assertEquals(listOf(second), hist.map { it.jsonObject["id"]!!.jsonPrimitive.content })
+    }
+
+    @Test fun deadCameraIsABlockingFault() {
+        calibrate(); camera.previewOn = false
+        val s = json(call("GET", "/status")).jsonObject
+        assertEquals("warn", s["chip"]!!.jsonPrimitive.content)
+        val f = s["faults"]!!.jsonArray[0].jsonObject
+        assertEquals("Camera not responding", f["message"]!!.jsonPrimitive.content)
+        assertEquals("check the phone: reopen the Chalk app", f["action"]!!.jsonPrimitive.content)
+        assertTrue(f["blocks"]!!.jsonPrimitive.boolean)
+    }
+
+    @Test fun statusRunsTheMarkerCheckAtMostOncePerSecond() {
+        calibrate()
+        repeat(5) { call("GET", "/status") }
+        assertEquals(1, scanner.seenCalls.get())
     }
 }

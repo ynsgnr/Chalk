@@ -28,8 +28,10 @@ fun sampleJpeg(w: Int = 640, h: Int = 480): ByteArray = bytes(image(w, h) {
 
 /** Camera that always returns the same JPEG. Knob: set [settings] to simulate a focus change. */
 class FakeCamera(override var settings: CaptureSettings = FAKE_SETTINGS, private val jpeg: ByteArray = sampleJpeg()) : CameraSource {
-    override suspend fun capture() = Shot(jpeg, settings, System.currentTimeMillis())
-    override fun preview(): ByteArray = jpeg
+    @Volatile var captureDelayMs = 0L
+    @Volatile var previewOn = true
+    override suspend fun capture(): Shot { kotlinx.coroutines.delay(captureDelayMs); return Shot(jpeg, settings, System.currentTimeMillis()) }
+    override fun preview(): ByteArray? = if (previewOn) jpeg else null
 }
 
 /** Canned rectangle outline with two holes. Knobs: [missing] markers, [residualMm]. */
@@ -37,7 +39,8 @@ class FakeScanner : Scanner {
     @Volatile var missing: Set<Int> = emptySet()
     @Volatile var residualMm = 0.12
 
-    override fun markersSeen(jpeg: ByteArray) = setOf(44, 45, 46, 47) - missing
+    val seenCalls = java.util.concurrent.atomic.AtomicInteger()
+    override fun markersSeen(jpeg: ByteArray): Set<Int> { seenCalls.incrementAndGet(); return setOf(44, 45, 46, 47) - missing }
 
     override fun scan(shot: Shot, calib: Calib): ScanOutcome {
         val png = bytes(image(420, 594) { color = Color.GRAY; drawRect(100, 200, 220, 130) }, "png")
@@ -53,9 +56,11 @@ class FakeScanner : Scanner {
 }
 
 class FakeCalibrator : Calibrator {
-    override fun cornerCount(jpeg: ByteArray) = 40
+    @Volatile var corners = 40
+    @Volatile var rms = 0.35
+    override fun cornerCount(jpeg: ByteArray) = corners
     override fun solve(frames: List<ByteArray>, settings: CaptureSettings) =
-        Calib(DoubleArray(9) { if (it % 4 == 0) 1000.0 else 0.0 }, DoubleArray(5), 0.35, frames.size, settings)
+        Calib(DoubleArray(9) { if (it % 4 == 0) 1000.0 else 0.0 }, DoubleArray(5), rms, frames.size, settings)
 }
 
 val FAKE_PROBE = DeviceProbe { DeviceInfo(87, 34.1, "http://localhost") }

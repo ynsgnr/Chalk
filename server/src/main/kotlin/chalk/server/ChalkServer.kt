@@ -19,7 +19,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.json.*
 import java.io.File
 import java.security.MessageDigest
+import java.net.URI
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 interface ChalkServer { fun stop() }
 
@@ -57,23 +59,36 @@ private class ChalkApp(
     val calibrator: Calibrator?,
 ) {
     private val busy = Mutex()
-    private val faultSince = HashMap<String, Long>()
+    private val faultSince = ConcurrentHashMap<String, Long>()
+    private var seenAt = 0L
+    private var seenCache: Set<Int>? = null
     @Volatile private var residualFault: Pair<Fault, Long>? = null
 
     private class Status(val fault: Fault, val severity: String, val blocks: Boolean)
 
     fun install(a: Application) = a.routing {
         intercept(ApplicationCallPipeline.Plugins) {
-            val given = listOfNotNull(
-                call.request.headers["Authorization"]?.removePrefix("Bearer "),
-                call.request.queryParameters["token"], call.request.cookies["chalk_token"],
-            )
-            if (given.none { MessageDigest.isEqual(it.toByteArray(), token.toByteArray()) }) {
+            val h = call.response.headers
+            h.append("X-Content-Type-Options", "nosniff"); h.append("Referrer-Policy", "no-referrer")
+            h.append("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'")
+            val bearer = call.request.headers["Authorization"]?.removePrefix("Bearer ")
+            val query = call.request.queryParameters["token"]
+            val cookie = call.request.cookies["chalk_token"]
+            fun ok(t: String?) = t != null && MessageDigest.isEqual(t.toByteArray(), token.toByteArray())
+            if (!ok(bearer) && !ok(query) && !ok(cookie)) {
                 call.respondText("""{"code":"unauthorized","message":"Token missing or wrong","action":"open the URL from the phone"}""",
                     ContentType.Application.Json, HttpStatusCode.Unauthorized)
                 finish()
-            } else if (call.request.queryParameters["token"] != null) {
-                call.response.cookies.append("chalk_token", token, path = "/", httpOnly = true, extensions = mapOf("SameSite" to "Lax"))
+            } else if (ok(query) && call.request.httpMethod == HttpMethod.Get) {
+                // remember the token in a cookie and drop it from the URL
+                call.response.cookies.append("chalk_token", token, path = "/", maxAge = 30 * 24 * 3600, httpOnly = true, extensions = mapOf("SameSite" to "Lax"))
+                val rest = call.request.queryParameters.entries().filter { it.key != "token" }.flatMap { (k, vs) -> vs.map { "$k=${it.encodeURLParameter()}" } }
+                call.respondRedirect(call.request.path() + (if (rest.isEmpty()) "" else "?" + rest.joinToString("&")))
+                finish()
+            } else if (!ok(bearer) && !ok(query) && call.request.httpMethod != HttpMethod.Get && !sameOrigin(call)) {
+                call.respondText("""{"code":"forbidden","message":"Cross-site request refused","action":"use the Chalk page"}""",
+                    ContentType.Application.Json, HttpStatusCode.Forbidden)
+                finish()
             }
         }
         get("/status") { json(status()) }
@@ -114,6 +129,14 @@ private class ChalkApp(
         get("/{path...}") { static(call.parameters.getAll("path")?.joinToString("/") ?: "") }
     }
 
+    /** Cookie-authenticated writes must come from our own page: same Origin and Host, or X-Requested-With. */
+    private fun sameOrigin(call: ApplicationCall): Boolean {
+        val r = call.request
+        if (r.headers["X-Requested-With"] != null) return true
+        val origin = r.headers["Origin"] ?: return false
+        return runCatching { URI(origin).authority == r.headers["Host"] }.getOrDefault(false)
+    }
+
     private suspend fun RoutingContext.json(e: JsonElement, status: HttpStatusCode = HttpStatusCode.OK) =
         call.respondText(e.toString(), ContentType.Application.Json, status)
 
@@ -126,7 +149,7 @@ private class ChalkApp(
 
     private suspend fun RoutingContext.static(path: String) {
         val name = path.ifEmpty { "index.html" }
-        val bytes = if (name.contains("..") || name.startsWith("/")) null
+        val bytes = if (name.contains("..") || name.startsWith("/") || name.contains('\\') || name.contains('\u0000')) null
         else javaClass.classLoader.getResourceAsStream("web/$name")?.use { it.readBytes() }
         if (bytes == null) return notFound()
         call.respondBytes(bytes, ContentType.parse(MIME[name.substringAfterLast('.')] ?: "application/octet-stream"))
@@ -139,11 +162,18 @@ private class ChalkApp(
 
     // ---- status -----------------------------------------------------------------------------
 
-    private fun faults(): List<Status> {
+    /** Markers seen in the latest preview, null if the camera gave none. Computed at most once per second. */
+    @Synchronized private fun seen(): Set<Int>? {
+        val now = System.currentTimeMillis()
+        if (now - seenAt > 1000) { seenCache = camera.preview()?.let { scanner.markersSeen(it) }; seenAt = now }
+        return seenCache
+    }
+
+    private fun faults(seen: Set<Int>?): List<Status> {
         val out = ArrayList<Status>()
         val calib = store.calib()
-        val seen = camera.preview()?.let { scanner.markersSeen(it) }
-        seen?.let { s -> CORNERS.keys.firstOrNull { it !in s }?.let { out += Status(markerFault(it), "warn", true) } }
+        if (seen == null) out += Status(Fault("camera_unavailable", "Camera not responding", "check the phone: reopen the Chalk app"), "warn", true)
+        else CORNERS.keys.firstOrNull { it !in seen }?.let { out += Status(markerFault(it), "warn", true) }
         residualFault?.let { (f, t) ->
             if (System.currentTimeMillis() - t < 30_000) out += Status(f, "warn", false) else residualFault = null
         }
@@ -163,15 +193,13 @@ private class ChalkApp(
 
     private fun status(): JsonObject {
         val now = System.currentTimeMillis()
-        val fs = faults()
-        synchronized(faultSince) {
-            faultSince.keys.retainAll(fs.map { it.fault.code }.toSet())
-            fs.forEach { faultSince.putIfAbsent(it.fault.code, now) }
-        }
+        val seen = seen()
+        val fs = faults(seen)
+        faultSince.keys.retainAll(fs.map { it.fault.code }.toSet())
+        fs.forEach { faultSince.putIfAbsent(it.fault.code, now) }
         val calib = store.calib()
-        val seen = camera.preview()?.let { scanner.markersSeen(it) } ?: emptySet()
         val d = probe.read()
-        val last = store.history().firstOrNull()?.jsonObject
+        val last = store.lastScan
         return buildJsonObject {
             put("chip", when { fs.any { it.severity == "warn" } -> "warn"; fs.isNotEmpty() -> "caution"; else -> "ok" })
             put("faults", JsonArray(fs.sortedByDescending { it.severity == "warn" }.map {
@@ -185,9 +213,9 @@ private class ChalkApp(
                 put("rms", calib?.rms ?: 0.0); put("frames", calib?.frames ?: store.frameCount())
                 put("ageS", if (calib == null) 0 else store.calibAgeS())
             })
-            put("markersSeen", JsonArray(seen.sorted().map { JsonPrimitive(it) }))
+            put("markersSeen", JsonArray((seen ?: emptySet()).sorted().map { JsonPrimitive(it) }))
             put("settingsLocked", calib != null && calib.settings == camera.settings)
-            put("lastScan", last?.let { buildJsonObject { put("id", it["id"]!!); put("timeMs", it["timeMs"]!!) } } ?: JsonNull)
+            put("lastScan", last?.let { buildJsonObject { put("id", it.first); put("timeMs", it.second) } } ?: JsonNull)
             put("device", buildJsonObject { put("batteryPct", d.batteryPct); put("tempC", d.tempC); put("url", d.url) })
             put("updatedMs", now)
         }

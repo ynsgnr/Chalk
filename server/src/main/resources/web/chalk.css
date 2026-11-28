@@ -12,6 +12,18 @@ html[data-theme=dark] {
   --pico-font-family: var(--ui); --pico-background-color: var(--bg); --pico-color: var(--chalk);
   --pico-muted-color: var(--dim); --pico-muted-border-color: var(--line);
   --pico-accordion-close-summary-color: var(--dim); --pico-accordion-open-summary-color: var(--chalk);
+  /* no Pico blue anywhere: links, focus ring, form accents all map to neutral tokens */
+  --pico-primary: var(--chalk); --pico-primary-background: var(--accent); --pico-primary-border: var(--accent);
+  --pico-primary-underline: var(--dim); --pico-primary-hover: var(--chalk); --pico-primary-hover-background: var(--accent);
+  --pico-primary-hover-border: var(--accent); --pico-primary-hover-underline: var(--chalk); --pico-primary-focus: var(--dim);
+  --pico-primary-inverse: var(--bg); --pico-secondary: var(--dim); --pico-secondary-background: var(--line);
+  --pico-secondary-border: var(--line); --pico-secondary-hover: var(--chalk); --pico-secondary-hover-background: var(--line);
+  --pico-secondary-hover-border: var(--line); --pico-secondary-focus: var(--dim); --pico-secondary-inverse: var(--chalk);
+  --pico-contrast: var(--chalk); --pico-contrast-background: var(--chalk); --pico-contrast-inverse: var(--bg);
+  --pico-form-element-background-color: var(--panel); --pico-form-element-selected-background-color: var(--line);
+  --pico-form-element-border-color: var(--line); --pico-form-element-active-border-color: var(--chalk);
+  --pico-form-element-focus-color: var(--chalk); --pico-form-element-active-background-color: var(--panel);
+  --pico-switch-checked-background-color: var(--chalk); --pico-text-selection-color: var(--dim);
 }
 *, ::before, ::after { box-sizing: border-box; }
 body.app { margin: 0; min-height: 100dvh; display: flex; flex-direction: column; background: var(--bg); color: var(--chalk); font: 17px/1.4 var(--ui); }
@@ -26,8 +38,8 @@ body.app > main { order: 1; flex: 1; padding: 14px; display: flex; flex-directio
 .app aside nav { display: grid; grid-template-columns: repeat(4, 1fr); }
 .app aside nav a { min-height: 56px; display: grid; place-items: center; color: var(--dim); text-decoration: none; font-size: 16px; }
 .app aside nav a[aria-current] { color: var(--chalk); box-shadow: inset 0 3px var(--chalk); }
-.mark, .recent { display: none; }
-.mark { margin: 0 0 8px; font: 26px var(--hand); color: var(--chalk); }
+.recent { display: none; }
+.mark { margin: 0 0 8px; font: 26px var(--hand); color: var(--chalk); position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .recent h3 { margin: 14px 0 4px; font: 13px var(--mono); color: var(--dim); text-transform: uppercase; letter-spacing: .06em; }
 .recent a { display: grid; grid-template-columns: 48px 1fr auto; gap: 8px; align-items: center; min-height: 48px; font-size: 15px; color: var(--chalk); text-decoration: none; }
 .recent img, .hist img { width: 100%; height: 36px; object-fit: contain; background: var(--panel); border-radius: 6px; }
@@ -47,7 +59,7 @@ body.app > main { order: 1; flex: 1; padding: 14px; display: flex; flex-directio
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 48px; margin: 0; padding: 0 16px; border: 2px solid var(--line); border-radius: var(--r); background: none; color: var(--chalk); font: 18px var(--ui); text-decoration: none; cursor: pointer; }
 .btn.pri { width: 100%; min-height: 56px; background: var(--accent); border-color: var(--accent); color: var(--bg); font-size: 26px; }
 .btn[aria-disabled=true] { background: var(--line); border-color: var(--line); color: var(--dim); cursor: not-allowed; opacity: 1; }
-.btn[aria-pressed=true] { border-color: var(--chalk); }
+.btn[aria-pressed=true] { border-color: var(--chalk); background: var(--panel); }
 .tools { display: flex; flex-wrap: wrap; gap: 8px; }
 .tools .btn { flex: 1 1 0; padding: 0 8px; font-size: 16px; }
 .toggle { display: flex; align-items: center; gap: 10px; min-height: 48px; margin: 0; color: var(--dim); }
@@ -63,7 +75,7 @@ body.app > main { order: 1; flex: 1; padding: 14px; display: flex; flex-directio
 .app details summary { min-height: 48px; display: flex; align-items: center; justify-content: space-between; color: var(--dim); }
 
 /* scan: live preview */
-.viewfinder { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border: 2px dashed var(--line); border-radius: var(--r); background: var(--panel); color: var(--dim); }
+.viewfinder { width: 100%; aspect-ratio: 3 / 4; max-height: 45dvh; object-fit: cover; border: 2px dashed var(--line); border-radius: var(--r); background: var(--panel); color: var(--dim); }
 
 /* result: canvas with outline, dimension arrows */
 .canvas { position: relative; overflow: hidden; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); touch-action: none; }
@@ -85,13 +97,14 @@ body.app > main { order: 1; flex: 1; padding: 14px; display: flex; flex-directio
 @media (min-width: 800px) {
   body.app { display: grid; grid-template-columns: 220px 1fr; height: 100dvh; overflow: hidden; }
   .app > aside { order: 0; border: 0; border-right: 1px solid var(--line); padding: 14px; display: flex; flex-direction: column; overflow: auto; }
-  .mark { display: block; } .recent { display: block; }
+  .mark { position: static; width: auto; height: auto; overflow: visible; clip: auto; }
+  .recent { display: block; }
   .app aside nav { display: flex; flex-direction: column; gap: 6px; }
   .app aside nav a { min-height: 44px; display: flex; place-items: initial; align-items: center; padding: 0 12px; border-radius: var(--r); font-size: 17px; }
   .app aside nav a[aria-current] { background: var(--panel); box-shadow: inset 3px 0 var(--chalk); }
   body.app > main { overflow: auto; min-height: 0; }
   .btn.pri { width: auto; align-self: stretch; }
-  main.res { display: grid; grid-template-columns: 1fr 300px; grid-template-rows: auto auto auto 1fr; gap: 12px; }
+  body.app > main.res { display: grid; grid-template-columns: 1fr 300px; grid-template-rows: auto auto auto 1fr; gap: 12px; }
   main.res > * { grid-column: 1; }
   .res .tools .btn { flex: none; padding: 0 20px; font-size: 18px; }
   main.res .canvas { grid-row: 4; min-height: 0; }

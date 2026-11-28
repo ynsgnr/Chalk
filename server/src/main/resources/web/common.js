@@ -17,7 +17,8 @@ document.addEventListener('alpine:init', () => {
     get resultHref() { return 'result.html' + (this.last ? '?id=' + this.last.id : '') },
     init() {
       this.ready = this.refresh();
-      setInterval(() => this.refresh(), 1500);
+      setInterval(() => { if (!document.hidden) this.refresh(); }, 1500);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) this.refresh(); });
     },
     async refresh(force) {
       try {

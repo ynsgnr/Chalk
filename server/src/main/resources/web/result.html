@@ -7,7 +7,7 @@
 <body class="app" x-data="result">
 <aside>
   <h1 class="mark">Chalk</h1>
-  <nav><a href="/">Scan</a><a :href="$store.s.resultHref" href="result.html" aria-current="page">Result</a><a href="history.html">History</a><a href="setup.html">Setup</a></nav>
+  <nav aria-label="Pages"><a href="/">Scan</a><a :href="$store.s.resultHref" href="result.html" aria-current="page">Result</a><a href="history.html">History</a><a href="setup.html">Setup</a></nav>
   <section class="recent"><h3>Recent</h3>
     <template x-for="s in $store.s.scans.slice(0, 6)" :key="s.id"><a :href="'result.html?id=' + s.id"><img :src="'/scans/' + s.id + '/overlay.png'" alt="" loading="lazy"><span x-text="s.id"></span><span class="num dim" x-text="hhmm(s.timeMs)"></span></a></template>
   </section>
@@ -20,7 +20,7 @@
   <div class="block empty" x-show="empty" x-cloak>Nothing chalked yet</div>
   <div class="canvas" :class="{ measuring: measure }" x-show="m" x-cloak>
     <div class="stage" x-ref="stage">
-      <svg x-ref="svg" :viewBox="'0 0 ' + W + ' ' + H" role="img" :aria-label="label" @click="pick($event)">
+      <svg x-ref="svg" :view-box.camel="'0 0 ' + W + ' ' + H" role="img" :aria-label="label" @click="pick($event)">
         <defs>
           <filter id="chalk" x="-5%" y="-5%" width="110%" height="110%">
             <feTurbulence type="fractalNoise" baseFrequency=".075" numOctaves="2" seed="3" result="n"/>
@@ -45,7 +45,7 @@
   </div>
   <div class="tools" x-show="m" x-cloak>
     <button class="btn" :aria-pressed="chalk" @click="chalk = !chalk" x-text="chalk ? 'Chalk ✓' : 'Chalk'">Chalk ✓</button>
-    <button class="btn" :aria-pressed="measure" @click="toggleMeasure()">Measure</button>
+    <button class="btn" :aria-pressed="measure" @click="toggleMeasure()" x-text="measure ? 'Measuring ✓' : 'Measure'">Measure</button>
     <button class="btn" @click="reset()">Reset view</button>
   </div>
   <div class="side" x-show="m" x-cloak>

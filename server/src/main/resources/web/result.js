@@ -18,7 +18,8 @@ document.addEventListener('alpine:init', () => {
       this.m = await r.json();
       s.note = `Scan ${this.id} · ${this.m.residualMm.toFixed(2)} mm residual`;
       const g = this.$refs.outline;
-      g.innerHTML = await (await fetch(this.base + 'shape.svg')).text();
+      const sr = await fetch(this.base + 'shape.svg');
+      if (sr.ok) g.innerHTML = await sr.text();
       const svg = g.querySelector('svg');
       if (svg) {
         if (!svg.getAttribute('viewBox')) svg.setAttribute('viewBox', `0 0 ${this.W} ${this.H}`);

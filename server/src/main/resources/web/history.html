@@ -7,7 +7,7 @@
 <body class="app" x-data>
 <aside>
   <h1 class="mark">Chalk</h1>
-  <nav><a href="/">Scan</a><a :href="$store.s.resultHref" href="result.html">Result</a><a href="history.html" aria-current="page">History</a><a href="setup.html">Setup</a></nav>
+  <nav aria-label="Pages"><a href="/">Scan</a><a :href="$store.s.resultHref" href="result.html">Result</a><a href="history.html" aria-current="page">History</a><a href="setup.html">Setup</a></nav>
 </aside>
 <main>
   <div class="bar"><span class="chip" :class="$store.s.chip" role="status"><span aria-hidden="true" x-text="$store.s.icon"></span><span x-text="$store.s.label">Connecting...</span></span></div>
@@ -16,11 +16,12 @@
   </div>
   <div class="block" x-show="$store.s.scans.length" x-cloak><h3>Scans</h3>
     <template x-for="s in $store.s.scans" :key="s.id">
-      <div class="hist" x-init="htmx.process($el)">
+      <div class="hist" x-data="{ sure: false }">
         <img :src="'/scans/' + s.id + '/overlay.png'" alt="" loading="lazy">
         <div><span x-text="s.id"></span><br><small class="num dim" x-text="new Date(s.timeMs).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) + ' · ' + s.widthMm.toFixed(1) + ' × ' + s.heightMm.toFixed(1) + ' mm'"></small></div>
         <div class="tools"><a class="btn" :href="'result.html?id=' + s.id">Open</a>
-          <button class="btn" :hx-delete="'/scans/' + s.id" hx-swap="none" hx-on::after-request="Alpine.store('s').refresh(true)">Delete</button></div>
+          <button class="btn" :hx-delete="'/scans/' + s.id" hx-trigger="confirmed" hx-swap="none" x-init="htmx.process($el)" hx-on::after-request="Alpine.store('s').refresh(true)"
+            @click="sure ? $el.dispatchEvent(new Event('confirmed')) : (sure = true, setTimeout(() => sure = false, 4000))" x-text="sure ? 'Really delete?' : 'Delete'">Delete</button></div>
       </div>
     </template>
   </div>

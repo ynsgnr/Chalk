@@ -7,7 +7,7 @@
 <body class="app" x-data="scan">
 <aside>
   <h1 class="mark">Chalk</h1>
-  <nav><a href="/" aria-current="page">Scan</a><a :href="$store.s.resultHref" href="result.html">Result</a><a href="history.html">History</a><a href="setup.html">Setup</a></nav>
+  <nav aria-label="Pages"><a href="/" aria-current="page">Scan</a><a :href="$store.s.resultHref" href="result.html">Result</a><a href="history.html">History</a><a href="setup.html">Setup</a></nav>
   <section class="recent"><h3>Recent</h3>
     <template x-for="s in $store.s.scans.slice(0, 6)" :key="s.id"><a :href="'result.html?id=' + s.id"><img :src="'/scans/' + s.id + '/overlay.png'" alt="" loading="lazy"><span x-text="s.id"></span><span class="num dim" x-text="hhmm(s.timeMs)"></span></a></template>
   </section>
@@ -19,6 +19,6 @@
     <template x-if="err && !$store.s.faults.some(f => f.message === err.message)"><div class="alert warn" role="alert"><b x-text="err.message + ': ' + err.action"></b></div></template>
   </div>
   <img class="viewfinder" src="preview.mjpg" alt="Live preview of the sheet">
-  <label class="toggle"><input type="checkbox" x-model="auto"> Auto-scan when the sheet is steady</label>
+  <label class="toggle"><input type="checkbox" x-model="auto"> Auto-scan when ready (all 4 markers seen)</label>
   <button class="btn pri" :aria-disabled="(busy || $store.s.blocked) ? 'true' : 'false'" @click="chalk()" x-text="busy ? 'Chalking...' : 'Chalk it!'">Chalk it!</button>
 </main>

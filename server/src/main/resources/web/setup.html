@@ -7,7 +7,7 @@
 <body class="app" x-data="setup">
 <aside>
   <h1 class="mark">Chalk</h1>
-  <nav><a href="/">Scan</a><a :href="$store.s.resultHref" href="result.html">Result</a><a href="history.html">History</a><a href="setup.html" aria-current="page">Setup</a></nav>
+  <nav aria-label="Pages"><a href="/">Scan</a><a :href="$store.s.resultHref" href="result.html">Result</a><a href="history.html">History</a><a href="setup.html" aria-current="page">Setup</a></nav>
 </aside>
 <main>
   <div class="bar"><span class="chip" :class="$store.s.chip" role="status"><span aria-hidden="true" x-text="$store.s.icon"></span><span x-text="$store.s.label">Connecting...</span></span></div>

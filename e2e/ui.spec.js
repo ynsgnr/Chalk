@@ -64,14 +64,23 @@ test('empty history, then scan -> result with downloads, then history row', asyn
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
-  await page.getByRole('button', { name: 'Measure' }).click();
+  const meas = page.locator('.tools button').nth(1);
+  await meas.click();
+  await expect(meas).toHaveText('Measuring ✓');
   const box = await page.locator('.stage > svg').boundingBox();
   await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.5);
   await page.mouse.click(box.x + box.width * 0.7, box.y + box.height * 0.5);
-  await expect(page.locator('.side .num.m').first()).toHaveText(/^\d+\.\d\d mm$/);
+  // clicks at 30 % and 70 % of a 210 mm wide sheet: 0.4 * 210 = 84.00 mm
+  const v = await page.locator('.side .num.m').first().innerText();
+  expect(parseFloat(v)).toBeCloseTo(84, 0);
   await open(page, '/history.html');
   await expect(page.locator('.hist')).toHaveCount(1);
   await expect(page.getByText('Nothing chalked yet')).toBeHidden();
+  const del = page.getByRole('button', { name: 'Delete' });
+  await del.click();
+  await expect(page.locator('.hist')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Really delete?' }).click();
+  await expect(page.getByText('Nothing chalked yet')).toBeVisible();
 });
 
 test('setup is collapsed when fine, open on fault', async ({ page }) => {
@@ -91,3 +100,37 @@ for (const p of ['/', '/result.html', '/history.html', '/setup.html']) {
     expect(sw).toBeLessThanOrEqual(cw);
   });
 }
+
+test('scan page keeps Chalk it! in view at 360x740', async ({ page }) => {
+  await open(page);
+  await expect(page.getByRole('button', { name: 'Chalk it!' })).toBeInViewport();
+  await expect(page.getByRole('navigation', { name: 'Pages' })).toBeInViewport();
+  await expect(page.getByRole('heading', { name: 'Chalk' })).toHaveCount(1);
+});
+
+test('desktop >= 800 px: rail on the left, inspector right of the canvas on Result', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 760 });
+  await open(page);
+  const rail = await page.locator('aside').boundingBox();
+  expect(rail.x).toBe(0);
+  await expect(page.locator('.mark')).toBeVisible();
+  await expect(chip(page)).toHaveClass(/ok/);
+  await page.getByRole('button', { name: 'Chalk it!' }).click();
+  await page.waitForURL(/result\.html/);
+  await expect(page.locator('.side')).toBeVisible();
+  const canvas = await page.locator('.canvas').boundingBox();
+  const side = await page.locator('.side').boundingBox();
+  expect(side.x).toBeGreaterThanOrEqual(canvas.x + canvas.width);
+  expect(canvas.x).toBeGreaterThanOrEqual(rail.x + rail.width);
+  await expect(page.locator('.recent a')).toHaveCount(1);
+});
+
+test('Pico palette is remapped to tokens (no Pico blue)', async ({ page }) => {
+  await open(page);
+  const [primary, chalk, focus, dim] = await page.evaluate(() => {
+    const c = getComputedStyle(document.documentElement);
+    return ['--pico-primary', '--chalk', '--pico-primary-focus', '--dim'].map(k => c.getPropertyValue(k).trim());
+  });
+  expect(primary).toBe(chalk);
+  expect(focus).toBe(dim);
+});

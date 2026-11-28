@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
+import chalk.server.startServer
 import kotlin.concurrent.thread
 
 /**
@@ -20,6 +21,7 @@ import kotlin.concurrent.thread
 class CameraService : Service() {
     @Volatile private var camera: Camera2Source? = null
     private var wake: PowerManager.WakeLock? = null
+    @Volatile private var server: chalk.server.ChalkServer? = null
 
     override fun onBind(i: Intent?): IBinder? = null
 
@@ -40,10 +42,11 @@ class CameraService : Service() {
             try {
                 cam.start()
                 AppState.serviceUp = true
-                // TODO(wire on merge of :server): call the server entry point here, e.g.
-                //   startServer(port = PORT, token = Prefs.token(this), camera = cam, scanner = <core Scanner>,
-                //               device = deviceProbe(this), dataDir = filesDir)
-                // and update AppState.lastScan / AppState.calibration from its status.
+                server = startServer(
+                    camera = cam, scanner = chalk.core.ChalkScanner(), probe = deviceProbe(this),
+                    dataDir = filesDir, token = Prefs.token(this), port = PORT, calibrator = CoreCalibrator(),
+                )
+                Log.i(TAG, "server up on $PORT")
                 if (diag) Diagnostics.run(applicationContext) // Phase 0 only, after the camera is up
             } catch (e: Exception) {
                 Log.e(TAG, "camera start failed", e)
@@ -65,6 +68,7 @@ class CameraService : Service() {
 
     override fun onDestroy() {
         AppState.serviceUp = false
+        server?.stop(); server = null
         camera?.close(); camera = null
         wake?.release(); wake = null
         super.onDestroy()

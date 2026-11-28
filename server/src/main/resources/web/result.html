@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chalk · Result</title>
+<link rel="stylesheet" href="vendor/pico.min.css"><link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="chalk.css">
+<script defer src="vendor/panzoom.min.js"></script><script defer src="common.js"></script><script defer src="result.js"></script><script defer src="vendor/alpine.min.js"></script>
+<body class="app" x-data="result">
+<aside>
+  <h1 class="mark">Chalk</h1>
+  <nav><a href="/">Scan</a><a :href="$store.s.resultHref" href="result.html" aria-current="page">Result</a><a href="history.html">History</a><a href="setup.html">Setup</a></nav>
+  <section class="recent"><h3>Recent</h3>
+    <template x-for="s in $store.s.scans.slice(0, 6)" :key="s.id"><a :href="'result.html?id=' + s.id"><img :src="'/scans/' + s.id + '/overlay.png'" alt="" loading="lazy"><span x-text="s.id"></span><span class="num dim" x-text="hhmm(s.timeMs)"></span></a></template>
+  </section>
+</aside>
+<main class="res">
+  <div class="bar"><span class="chip" :class="$store.s.chip" role="status"><span aria-hidden="true" x-text="$store.s.icon"></span><span x-text="$store.s.label">Connecting...</span></span></div>
+  <div class="alerts">
+    <template x-for="f in $store.s.faults" :key="f.code"><div class="alert" :class="f.severity" role="alert"><b x-text="f.message + ': ' + f.action"></b><small x-text="'since ' + hhmm(f.sinceMs)"></small></div></template>
+  </div>
+  <div class="block empty" x-show="empty" x-cloak>Nothing chalked yet</div>
+  <div class="canvas" :class="{ measuring: measure }" x-show="m" x-cloak>
+    <div class="stage" x-ref="stage">
+      <svg x-ref="svg" :viewBox="'0 0 ' + W + ' ' + H" role="img" :aria-label="label" @click="pick($event)">
+        <defs>
+          <filter id="chalk" x="-5%" y="-5%" width="110%" height="110%">
+            <feTurbulence type="fractalNoise" baseFrequency=".075" numOctaves="2" seed="3" result="n"/>
+            <feDisplacementMap in="SourceGraphic" in2="n" scale="2" result="d"/>
+            <feGaussianBlur in="d" stdDeviation="1.2" result="g"/>
+            <feMerge><feMergeNode in="g"/><feMergeNode in="d"/></feMerge>
+          </filter>
+          <filter id="hand" x="-5%" y="-5%" width="110%" height="110%">
+            <feTurbulence type="fractalNoise" baseFrequency=".1" numOctaves="2" seed="7" result="n"/>
+            <feDisplacementMap in="SourceGraphic" in2="n" scale="1"/>
+          </filter>
+          <marker id="ar" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto-start-reverse"><path class="arrow" d="M1 1L7 4L1 7"/></marker>
+        </defs>
+        <image x-show="!chalk" :href="base + 'overlay.png'" x="0" y="0" :width="W" :height="H"/>
+        <g class="chalk" x-show="chalk" filter="url(#chalk)" x-ref="outline"></g>
+        <g class="dims" filter="url(#hand)" x-show="pts.length === 2">
+          <path :d="line" marker-start="url(#ar)" marker-end="url(#ar)"/>
+          <text :x="mid.x" :y="mid.y - 2" x-text="dist.toFixed(2) + ' mm'"></text>
+        </g>
+      </svg>
+    </div>
+  </div>
+  <div class="tools" x-show="m" x-cloak>
+    <button class="btn" :aria-pressed="chalk" @click="chalk = !chalk" x-text="chalk ? 'Chalk ✓' : 'Chalk'">Chalk ✓</button>
+    <button class="btn" :aria-pressed="measure" @click="toggleMeasure()">Measure</button>
+    <button class="btn" @click="reset()">Reset view</button>
+  </div>
+  <div class="side" x-show="m" x-cloak>
+    <div class="block"><h3>Measured</h3><div class="row"><span>2-click</span><span class="num m" x-text="pts.length === 2 ? dist.toFixed(2) + ' mm' : '–'">–</span></div></div>
+    <div class="block"><h3>Part</h3>
+      <div class="row"><span>Width</span><span class="num m" x-text="(m?.outline.widthMm ?? 0).toFixed(2) + ' mm'"></span></div>
+      <div class="row"><span>Height</span><span class="num m" x-text="(m?.outline.heightMm ?? 0).toFixed(2) + ' mm'"></span></div>
+      <div class="row"><span>Holes</span><span class="num m" x-text="holes"></span></div></div>
+    <div class="block"><h3>Download</h3><div class="tools">
+      <a class="btn" id="dl-dxf" :href="base + 'shape.dxf'" download>DXF</a><a class="btn" id="dl-svg" :href="base + 'shape.svg'" download>SVG</a>
+      <a class="btn" id="dl-json" :href="base + 'measurements.json'" download>JSON</a><a class="btn" id="dl-png" :href="base + 'rectified.png'" download>PNG</a></div></div>
+  </div>
+</main>

@@ -9,6 +9,9 @@ import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.util.pipeline.*
+import io.ktor.utils.io.writeFully
+import io.ktor.utils.io.writeStringUtf8
+import io.ktor.utils.io.*
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -20,7 +23,7 @@ import java.util.Locale
 
 interface ChalkServer { fun stop() }
 
-/** Optional lens-calibration backend (corner detection + solve); without it /calib/* answer 422. */
+/** Optional lens-calibration backend (corner detection + solve); without it the calib routes answer 422. */
 interface Calibrator {
     fun cornerCount(jpeg: ByteArray): Int
     fun solve(frames: List<ByteArray>, settings: CaptureSettings): Calib

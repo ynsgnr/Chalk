@@ -25,7 +25,6 @@ class Part(val outer: Shape, val holes: List<Shape>, val widthMm: Double, val he
 
 object Segment {
     private const val UP = 2              // contour tracing at 2x resolution (edge error 0.025 mm)
-    private const val DIFF = 40.0         // gray distance from paper that counts as part
     private const val CIRCLE_TOL_MM = 0.1
     private const val MIN_AREA_MM2 = 100.0
     private const val MIN_HOLE_MM2 = 3.0
@@ -43,7 +42,7 @@ object Segment {
         val big = Mat()
         Imgproc.resize(diff, big, Size(), UP.toDouble(), UP.toDouble(), Imgproc.INTER_CUBIC)
         val mask = Mat()
-        Imgproc.threshold(big, mask, DIFF, 255.0, Imgproc.THRESH_BINARY)
+        Imgproc.threshold(big, mask, 0.0, 255.0, Imgproc.THRESH_BINARY or Imgproc.THRESH_OTSU)  // 50% edge, no bias
         Imgproc.morphologyEx(mask, mask, Imgproc.MORPH_OPEN, Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(3.0, 3.0)))
 
         val contours = ArrayList<MatOfPoint>()

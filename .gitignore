@@ -6,3 +6,6 @@ local.properties
 node_modules/
 .venv/
 /data/
+.kotlin/
+build/
+.gradle/

@@ -13,6 +13,7 @@ object Synth {
     private const val S = 12.0   // sheet render px/mm
 
     init { nu.pattern.OpenCV.loadLocally() }
+    fun load() {}
 
     val settings = CaptureSettings(2.5f, 10_000_000, 100, "locked", false, W, H, "0")
     val calib = Calib(doubleArrayOf(3000.0, 0.0, W / 2.0, 0.0, 3000.0, H / 2.0, 0.0, 0.0, 1.0), DoubleArray(5), 0.2, 25, settings)

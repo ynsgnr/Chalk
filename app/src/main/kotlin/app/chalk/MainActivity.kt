@@ -44,13 +44,14 @@ class MainActivity : Activity() {
             setTextColor(Color.rgb(200, 200, 200)); textSize = 16f; typeface = Typeface.MONOSPACE
         }
         qr = ImageView(this).apply { // tap the screen: full brightness for 30 s so a phone camera can read the QR
-            adjustViewBounds = true; setPadding(0, 0, 0, 32); contentDescription = "QR code for the web page"
+            scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "QR code for the web page"
         }
         val root = LinearLayout(this).apply {
             setOnClickListener { setBrightness(1f); ui.postDelayed({ setBrightness(0.01f) }, 30_000) }
-            setBackgroundColor(Color.BLACK); gravity = Gravity.CENTER_VERTICAL; setPadding(48, 48, 48, 48)
+            setBackgroundColor(Color.BLACK); gravity = Gravity.TOP; setPadding(48, 48, 48, 48)
             orientation = LinearLayout.VERTICAL
-            addView(qr)
+            val side = (resources.displayMetrics.widthPixels * 0.42).toInt() // about 42 % of the width, centred at the top
+            addView(qr, LinearLayout.LayoutParams(side, side).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = 48 })
             addView(body)
             // Android 15 enforces edge-to-edge for targetSdk 35: keep content out of the system bars.
             setOnApplyWindowInsetsListener { v, insets ->

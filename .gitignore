@@ -1,11 +1,9 @@
 build/
 .gradle/
+.kotlin/
 *.apk
 local.properties
 .idea/
 node_modules/
 .venv/
 /data/
-.kotlin/
-build/
-.gradle/

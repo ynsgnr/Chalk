@@ -1,0 +1,184 @@
+package chalk.core
+
+import org.opencv.core.Mat
+import org.opencv.imgcodecs.Imgcodecs
+import java.io.File
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.test.*
+
+class ScannerTest {
+    private val scanner = ChalkScanner { "t1" }
+
+    private fun ok(jpeg: ByteArray): ScanOutcome.Ok {
+        val r = scanner.scan(Shot(jpeg, Synth.settings, 0), Synth.calib)
+        assertIs<ScanOutcome.Ok>(r, (r as? ScanOutcome.Failed)?.fault?.message)
+        return r
+    }
+
+    private fun failed(jpeg: ByteArray, settings: CaptureSettings = Synth.settings) =
+        (scanner.scan(Shot(jpeg, settings, 0), Synth.calib) as ScanOutcome.Failed).fault
+
+    private val good by lazy { Synth.jpeg(Synth.photo(Synth.sheet())) }
+
+    @Test fun rectangleAndHoles() {
+        val r = ok(good)
+        assertTrue(r.residualMm < 0.3, "residual ${r.residualMm}")
+        val m = String(r.files.getValue("measurements.json"))
+        fun num(k: String) = Regex("\"$k\":([0-9.]+)").find(m)!!.groupValues[1].toDouble()
+        val w = num("widthMm"); val h = num("heightMm")
+        assertTrue(abs(w - 100) < 0.05 && abs(h - 60) < 0.05, "got $w x $h")
+        val holes = Regex("\\{\"cxMm\":([0-9.]+),\"cyMm\":([0-9.]+),\"dMm\":([0-9.]+)\\}").findAll(m).toList()
+        assertEquals(2, holes.size, m)
+        for (x in holes) assertTrue(abs(x.groupValues[3].toDouble() - 8.0) < 0.15, "hole d ${x.groupValues[3]}")
+        val cx = holes.map { it.groupValues[1].toDouble() }.sorted()
+        assertTrue(abs(cx[0] - 75) < 0.1 && abs(cx[1] - 135) < 0.1, "centres $cx")
+        assertTrue(r.files.keys.containsAll(listOf("shape.dxf", "shape.svg", "measurements.json", "overlay.png", "rectified.png")))
+    }
+
+    @Test fun dxfParsesBack() {
+        val dxf = String(ok(good).files.getValue("shape.dxf")).lines()
+        val pairs = dxf.chunked(2).filter { it.size == 2 }.map { it[0].trim() to it[1].trim() }
+        assertEquals("EOF", pairs.last().second)
+        assertEquals(2, pairs.count { it == "0" to "CIRCLE" })
+        assertEquals(1, pairs.count { it == "0" to "LWPOLYLINE" })
+        val n = pairs.first { it.first == "90" }.second.toInt()
+        val xs = pairs.dropWhile { it != ("0" to "LWPOLYLINE") }.filter { it.first == "10" }.take(n).map { it.second.toDouble() }
+        assertEquals(n, xs.size)
+        assertTrue(abs(xs.max() - xs.min() - 100) < 0.05)
+        val svg = String(ok(good).files.getValue("shape.svg"))
+        assertTrue(svg.contains("<circle") && svg.contains("<polygon"))
+    }
+
+    @Test fun markersSeen() {
+        assertEquals(setOf(44, 45, 46, 47), scanner.markersSeen(good))
+        assertEquals(setOf(44, 45, 47), scanner.markersSeen(Synth.jpeg(Synth.photo(Synth.sheet(skipMarker = 46)))))
+    }
+
+    @Test fun gateMissingMarker() {
+        val f = failed(Synth.jpeg(Synth.photo(Synth.sheet(skipMarker = 46))))
+        assertEquals("Marker 46 (bottom-right) not found", f.message)
+        assertEquals("move the sheet or the light", f.action)
+    }
+
+    @Test fun gateResidual() {
+        val f = failed(Synth.jpeg(Synth.photo(Synth.sheet(shift46Mm = 3.0))))
+        assertTrue(Regex("Residual [0-9.]+ mm > 0\\.30 limit").matches(f.message), f.message)
+        assertEquals("flatten the sheet, check the light", f.action)
+    }
+
+    @Test fun gateSettings() {
+        val f = failed(good, Synth.settings.copy(focusDiopters = 3.0f))
+        assertEquals("Focus changed since calibration", f.message)
+        assertEquals("recalibrate", f.action)
+    }
+
+
+    @Test fun emptySheet() {
+        val f = failed(Synth.jpeg(Synth.photo(Synth.sheet(part = PartKind.NONE))))
+        assertEquals("No part found on the sheet", f.message)
+        assertEquals("place the part inside the markers", f.action)
+        assertEquals("part_missing", f.code)
+    }
+
+    @Test fun partTouchingBorder() {
+        val f = failed(Synth.jpeg(Synth.photo(Synth.sheet(part = PartKind.EDGE))))
+        assertEquals("Part touches the edge of the usable area", f.message)
+        assertEquals("move the part inside the markers", f.action)
+    }
+
+    @Test fun markersGateBeatsSettingsGate() {
+        val f = failed(Synth.jpeg(Synth.photo(Synth.sheet(skipMarker = 46))), Synth.settings.copy(focusDiopters = 3.0f))
+        assertEquals("Marker 46 (bottom-right) not found", f.message)
+    }
+
+    /** Asymmetric part: small hole at sheet (140,148). DXF is y-up (y = -sheet y), SVG and JSON are y-down. */
+    @Test fun orientationDxfVsSvg() {
+        val files = ok(Synth.jpeg(Synth.photo(Synth.sheet(part = PartKind.ASYM)))).files
+        val dxf = String(files.getValue("shape.dxf")).lines().chunked(2).filter { it.size == 2 }.map { it[0].trim() to it[1].trim() }
+        val i = dxf.indexOf("0" to "CIRCLE")
+        val circles = dxf.indices.filter { dxf[it] == ("0" to "CIRCLE") }.map { k ->
+            val e = dxf.drop(k + 1).takeWhile { it.first != "0" }.toMap()
+            Triple(e.getValue("10").toDouble(), e.getValue("20").toDouble(), e.getValue("40").toDouble())
+        }
+        assertTrue(i >= 0 && circles.size == 3)
+        val small = circles.single { abs(it.third - 3.0) < 0.1 }
+        assertTrue(abs(small.first - 140) < 0.1 && abs(small.second + 148) < 0.1, "dxf $small")
+        val svg = String(files.getValue("shape.svg"))
+        val m = Regex("cx=\"([0-9.]+)\" cy=\"([0-9.]+)\" r=\"([0-9.]+)\"").findAll(svg).map { it.groupValues.drop(1).map(String::toDouble) }
+            .single { abs(it[2] - 3.0) < 0.1 }
+        assertTrue(abs(m[0] - 140) < 0.1 && abs(m[1] - 148) < 0.1, "svg $m")
+        val meas = String(files.getValue("measurements.json"))
+        assertTrue(Regex("\"cxMm\":14[0-9.]+,\"cyMm\":148").containsMatchIn(meas) || Regex("\"cxMm\":139.9[0-9]*,\"cyMm\":14[78]").containsMatchIn(meas), meas)
+    }
+
+    /** Optional: validate the DXF with ezdxf from the oracle venv (needs `pip install ezdxf`). */
+    @Test fun dxfAuditsCleanWithEzdxf() {
+        val py = oraclePython()
+        org.junit.jupiter.api.Assumptions.assumeTrue(py != null && ProcessBuilder(py, "-c", "import ezdxf").start().waitFor() == 0, "ezdxf not installed")
+        val dir = createTempDir("dxf")
+        val f = File(dir, "shape.dxf").also { it.writeBytes(ok(Synth.jpeg(Synth.photo(Synth.sheet(part = PartKind.ASYM)))).files.getValue("shape.dxf")) }
+        val code = "import ezdxf,sys;d=ezdxf.readfile(sys.argv[1]);a=d.audit();print(len(a.errors),len(a.fixes),len(d.modelspace()));sys.exit(1 if a.errors or a.fixes else 0)"
+        val p = ProcessBuilder(py, "-c", code, f.path).redirectErrorStream(true).start()
+        val out = p.inputStream.bufferedReader().readText()
+        assertEquals(0, p.waitFor(), out)
+        assertTrue(out.trim().endsWith("4"), out)
+        dir.deleteRecursively()
+    }
+
+    /** Marker corners in a rectified image, refined to sub-pixel so 1 px detection jumps do not hide or fake a difference. */
+    private fun refined(img: Mat): Map<Int, List<org.opencv.core.Point>> {
+        val gray = Mat()
+        org.opencv.imgproc.Imgproc.cvtColor(img, gray, org.opencv.imgproc.Imgproc.COLOR_BGR2GRAY)
+        return detectMarkers(img).mapValues { (_, c) ->
+            val m = org.opencv.core.MatOfPoint2f(*c.toTypedArray())
+            org.opencv.imgproc.Imgproc.cornerSubPix(gray, m, org.opencv.core.Size(5.0, 5.0), org.opencv.core.Size(-1.0, -1.0),
+                org.opencv.core.TermCriteria(org.opencv.core.TermCriteria.EPS + org.opencv.core.TermCriteria.COUNT, 50, 0.001))
+            m.toList()
+        }
+    }
+
+    private fun oraclePython(): String? =
+        (System.getenv("CHALK_ORACLE_PYTHON") ?: "/home/paseo/venv-chalk/bin/python").takeIf { File(it).exists() }
+
+    @Test fun calibJsonRejectsNaN() {
+        assertFailsWith<IllegalArgumentException> { CalibJson.write(Synth.calib.copy(rms = Double.NaN)) }
+    }
+
+    @Test fun calibJsonRoundTrip() {
+        val back = CalibJson.parse(CalibJson.write(Synth.calib))
+        assertEquals(Synth.calib.settings, back.settings)
+        assertContentEquals(Synth.calib.matrix, back.matrix)
+        assertContentEquals(Synth.calib.distortion, back.distortion)
+        assertEquals(Synth.calib.rms, back.rms)
+        assertEquals(Synth.calib.frames, back.frames)
+    }
+
+    /** Compares our rectified markers with the Python oracle ref/rectify_sheet.py, upright and rotated 180 degrees. */
+    @Test fun matchesPythonOracle() {
+        val py = oraclePython()
+        if (System.getenv("CHALK_REQUIRE_ORACLE") != null) assertNotNull(py, "CHALK_REQUIRE_ORACLE set but oracle python missing")
+        org.junit.jupiter.api.Assumptions.assumeTrue(py != null, "oracle python missing (set CHALK_ORACLE_PYTHON)")
+        for (rot in listOf(false, true)) {
+            val jpeg = Synth.jpeg(Synth.photo(Synth.sheet(), rot180 = rot))
+            val dir = createTempDir("oracle")
+            val photo = File(dir, "photo.jpg").also { it.writeBytes(jpeg) }
+            val ref = File("../ref").canonicalFile
+            val out = File(dir, "oracle.png")
+            val p = ProcessBuilder(py, File(ref, "rectify_sheet.py").path, photo.path, out.path, "--params", File(ref, "marker_sheet_params.json").path)
+                .redirectErrorStream(true).start()
+            val log = p.inputStream.bufferedReader().readText()
+            assertEquals(0, p.waitFor(), log)
+            val theirs = refined(Imgcodecs.imread(out.path))
+            val mine = refined(Imgcodecs.imdecode(org.opencv.core.MatOfByte(*ok(jpeg).files.getValue("rectified.png")), Imgcodecs.IMREAD_COLOR))
+            assertEquals(setOf(44, 45, 46, 47), theirs.keys)
+            assertEquals(theirs.keys, mine.keys)
+            var worst = 0.0
+            for (id in theirs.keys) for (i in 0..3)
+                worst = maxOf(worst, hypot(theirs.getValue(id)[i].x - mine.getValue(id)[i].x, theirs.getValue(id)[i].y - mine.getValue(id)[i].y) / Sheet.PPM)
+            println("rot180=$rot: worst marker corner diff vs oracle $worst mm")
+            assertTrue(worst <= 0.05, "rot180=$rot worst $worst mm")
+            dir.deleteRecursively()
+        }
+    }
+}

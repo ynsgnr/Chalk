@@ -1,5 +1,6 @@
 plugins {
-    id("com.android.application") version "9.5.3"
+    id("com.android.application")
+    kotlin("android")
 }
 
 android {

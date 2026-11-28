@@ -42,6 +42,7 @@ class CameraService : Service() {
             try {
                 cam.start()
                 AppState.serviceUp = true
+                check(org.opencv.android.OpenCVLoader.initLocal()) { "OpenCV native load failed" }
                 server = startServer(
                     camera = cam, scanner = chalk.core.ChalkScanner(), probe = deviceProbe(this),
                     dataDir = filesDir, token = Prefs.token(this), port = PORT, calibrator = CoreCalibrator(),

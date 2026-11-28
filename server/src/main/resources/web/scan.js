@@ -1,6 +1,6 @@
 document.addEventListener('alpine:init', () => {
   Alpine.data('scan', () => ({
-    busy: false, auto: false, err: null,
+    busy: false, auto: false, err: null, big: false,
     init() {
       // optional auto-scan: sheet seen and nothing wrong for 2 polls in a row
       this.$watch('$store.s.tick', () => { if (this.auto && this.$store.s.ok >= 2) this.chalk(); });

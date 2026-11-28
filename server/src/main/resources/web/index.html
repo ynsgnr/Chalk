@@ -18,7 +18,13 @@
     <template x-for="f in $store.s.faults" :key="f.code"><div class="alert" :class="f.severity" role="alert"><b x-text="f.message + ': ' + f.action"></b><small x-text="'since ' + hhmm(f.sinceMs)"></small></div></template>
     <template x-if="err && !$store.s.faults.some(f => f.message === err.message)"><div class="alert warn" role="alert"><b x-text="err.message + ': ' + err.action"></b></div></template>
   </div>
-  <img class="viewfinder" src="preview.mjpg" alt="Live preview of the sheet">
+  <div class="vf" :class="{ big }" @click="big = !big" title="Tap to enlarge">
+    <img src="preview.mjpg" alt="Live preview of the camera, uncropped">
+    <svg viewBox="0 0 400 300" aria-hidden="true">
+      <path d="M200 140V160M190 150H210" /><rect x="101" y="9" width="198" height="282" rx="2" />
+    </svg>
+  </div>
+  <p class="num dim vf-note"><span x-text="$store.s.seen.length + ' of 4 markers seen'"></span><span x-show="$store.s.board > 0" x-text="' · board: ' + $store.s.board + ' corners (need 20 or more)'"></span> · dashed frame = A4 target, tap the picture to enlarge</p>
   <label class="toggle"><input type="checkbox" x-model="auto"> Auto-scan when ready (all 4 markers seen)</label>
   <button class="btn pri" :aria-disabled="(busy || $store.s.blocked) ? 'true' : 'false'" @click="chalk()" x-text="busy ? 'Chalking...' : 'Chalk it!'">Chalk it!</button>
 </main>

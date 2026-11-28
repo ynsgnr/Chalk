@@ -10,7 +10,7 @@ module.exports = defineConfig({
   timeout: 30000,
   use: { baseURL: `http://localhost:${PORT}`, viewport: { width: 360, height: 740 }, launchOptions: { executablePath: exe, args: ['--no-sandbox'] } },
   webServer: {
-    command: `gradle -p .. -q :server:demo`,
+    command: `${__dirname}/../gradlew -p ${__dirname}/.. -q :server:demo`,
     url: `http://localhost:${PORT}/status?token=demo`,
     env: { CHALK_PORT: PORT, CHALK_TOKEN: 'demo' },
     reuseExistingServer: true,

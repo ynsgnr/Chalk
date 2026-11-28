@@ -15,3 +15,9 @@
 - 1 h idle log: see the log file in the PR that adds it (battery 74 % -> 62 % over the first 30 min, 31-34 C).
 - `adb root` works but drops the Wi-Fi ADB connection; Wireless debugging also switches off at every reboot.
 - dpm set-device-owner: reported "already an admin"; lock-task pinning not verified.
+
+## Phase 2 (lens calibration, on the Mi 6)
+- 38 ChArUco frames taken through POST /calib/frame (all accepted, 53-54 corners each; frames with < 20 corners are rejected).
+- First fit: RMS 0.78 px > 0.7 limit. The server answered 500 (core fault not mapped): fixed, now 422.
+- Solver now drops the worst-fitting eighth and refits (never below 20 frames) and fixes K3. On the phone: RMS 0.661 px, 27 frames used.
+- calib.json holds matrix, distortion (k1 k2 p1 p2), rms, frames and the capture settings; a scan whose settings differ is rejected ("Focus changed since calibration").

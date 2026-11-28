@@ -55,11 +55,33 @@ object Synth {
 
     fun jpeg(img: Mat): ByteArray = MatOfByte().also { Imgcodecs.imencode(".jpg", img, it, MatOfInt(Imgcodecs.IMWRITE_JPEG_QUALITY, 95)) }.toArray()
 
+    /** Board image at 10 px/mm (168x240 mm, no margin). */
     fun board(): Mat {
         val b = CharucoBoard(Size(7.0, 10.0), 24f, 18f, Objdetect.getPredefinedDictionary(Objdetect.DICT_4X4_50))
         val m = Mat()
-        b.generateImage(Size(1400.0, 2000.0), m, 100)
+        b.generateImage(Size(1680.0, 2400.0), m, 0)
         Imgproc.cvtColor(m, m, Imgproc.COLOR_GRAY2BGR)
         return m
+    }
+
+    /** Pinhole photo of the flat board (consistent with [calib]'s K) at pose [i]. */
+    fun boardPhoto(board: Mat, i: Int): Mat {
+        val ax = (i % 5 - 2) * 0.14; val ay = (i / 5 % 5 - 2) * 0.14; val az = i * 0.2
+        fun rx(a: Double) = arrayOf(doubleArrayOf(1.0, 0.0, 0.0), doubleArrayOf(0.0, Math.cos(a), -Math.sin(a)), doubleArrayOf(0.0, Math.sin(a), Math.cos(a)))
+        fun ry(a: Double) = arrayOf(doubleArrayOf(Math.cos(a), 0.0, Math.sin(a)), doubleArrayOf(0.0, 1.0, 0.0), doubleArrayOf(-Math.sin(a), 0.0, Math.cos(a)))
+        fun rz(a: Double) = arrayOf(doubleArrayOf(Math.cos(a), -Math.sin(a), 0.0), doubleArrayOf(Math.sin(a), Math.cos(a), 0.0), doubleArrayOf(0.0, 0.0, 1.0))
+        fun mul(a: Array<DoubleArray>, b: Array<DoubleArray>) = Array(3) { r -> DoubleArray(3) { c -> (0..2).sumOf { a[r][it] * b[it][c] } } }
+        val r = mul(mul(rx(ax), ry(ay)), rz(az))
+        val t = doubleArrayOf(0.0, 0.0, 380.0 + (i % 3) * 40)
+        val o = doubleArrayOf(-84.0, -120.0, 0.0)
+        val t2 = DoubleArray(3) { t[it] + (0..2).sumOf { c -> r[it][c] * o[c] } }
+        val k = calib.matrix
+        // H = K [r1 r2 t2] * diag(0.1, 0.1, 1)  (board px -> mm -> image)
+        val e = Array(3) { row -> doubleArrayOf(r[row][0] * 0.1, r[row][1] * 0.1, t2[row]) }
+        val h = Mat(3, 3, CvType.CV_64F)
+        for (row in 0..2) for (c in 0..2) h.put(row, c, (0..2).sumOf { k[row * 3 + it] * e[it][c] })
+        val out = Mat()
+        Imgproc.warpPerspective(board, out, h, Size(W.toDouble(), H.toDouble()), Imgproc.INTER_AREA, Core.BORDER_CONSTANT, Scalar(120.0, 120.0, 120.0))
+        return out
     }
 }

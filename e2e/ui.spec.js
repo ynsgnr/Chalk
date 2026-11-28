@@ -134,3 +134,18 @@ test('Pico palette is remapped to tokens (no Pico blue)', async ({ page }) => {
   expect(primary).toBe(chalk);
   expect(focus).toBe(dim);
 });
+
+test('preview shows the whole 4:3 frame with an A4 guide, tap enlarges', async ({ page }) => {
+  await open(page);
+  const img = page.locator('.vf img');
+  await expect(img).toHaveCSS('object-fit', 'contain');
+  const box = await page.locator('.vf').boundingBox();
+  expect(Math.abs(box.width / box.height - 4 / 3)).toBeLessThan(0.05);
+  await expect(page.locator('.vf svg rect')).toHaveCount(1);
+  await expect(page.locator('.vf-note')).toContainText('of 4 markers seen');
+  await page.locator('.vf').click();
+  await expect(page.locator('.vf')).toHaveClass(/big/);
+  const full = await page.locator('.vf').boundingBox();
+  expect(full.width).toBeGreaterThanOrEqual(359);
+  expect(full.height).toBeGreaterThanOrEqual(700);
+});

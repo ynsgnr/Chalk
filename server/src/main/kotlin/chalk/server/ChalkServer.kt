@@ -62,6 +62,7 @@ private class ChalkApp(
     private val faultSince = ConcurrentHashMap<String, Long>()
     private var seenAt = 0L
     private var seenCache: Set<Int>? = null
+    @Volatile private var boardCorners = 0
     @Volatile private var residualFault: Pair<Fault, Long>? = null
 
     private class Status(val fault: Fault, val severity: String, val blocks: Boolean)
@@ -165,7 +166,15 @@ private class ChalkApp(
     /** Markers seen in the latest preview, null if the camera gave none. Computed at most once per second. */
     @Synchronized private fun seen(): Set<Int>? {
         val now = System.currentTimeMillis()
-        if (now - seenAt > 1000) { seenCache = camera.preview()?.let { scanner.markersSeen(it) }; seenAt = now }
+        if (now - seenAt > 1000) {
+            val p = camera.preview()
+            seenCache = p?.let { scanner.markersSeen(it) }
+            // Board corners only while calibrating (no valid calibration): helps to line the board up.
+            val cal = calibrator
+            boardCorners = if (p != null && cal != null && store.calib()?.settings != camera.settings)
+                runCatching { cal.cornerCount(p) }.getOrDefault(0) else 0
+            seenAt = now
+        }
         return seenCache
     }
 
@@ -213,6 +222,7 @@ private class ChalkApp(
                 put("rms", calib?.rms ?: 0.0); put("frames", calib?.frames ?: store.frameCount())
                 put("ageS", if (calib == null) 0 else store.calibAgeS())
             })
+            put("boardCorners", boardCorners)
             put("markersSeen", JsonArray((seen ?: emptySet()).sorted().map { JsonPrimitive(it) }))
             put("settingsLocked", calib != null && calib.settings == camera.settings)
             put("lastScan", last?.let { buildJsonObject { put("id", it.first); put("timeMs", it.second) } } ?: JsonNull)

@@ -1,21 +1,37 @@
 package chalk.core
 
-/** Hand-written DXF (R2000 LWPOLYLINE/CIRCLE), SVG and measurements.json. All in sheet mm, origin top-left, y down. */
+/**
+ * Hand-written DXF (R2000 LWPOLYLINE/CIRCLE), SVG and measurements.json, in sheet mm with the origin at the top-left of the sheet.
+ * SVG and measurements.json are y-down (as the image). DXF is y-up (y' = -y) so CAD shows the part upright.
+ */
 object Export {
     private fun all(p: Part) = listOf(p.outer) + p.holes
 
     fun dxf(p: Part): ByteArray {
-        val sb = StringBuilder("0\nSECTION\n2\nHEADER\n9\n\$ACADVER\n1\nAC1015\n9\n\$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n")
+        val sb = StringBuilder()
+        fun g(code: Int, v: Any) { sb.append(code).append('\n').append(v).append('\n') }
+        var handle = 0x30
+        fun entity(type: String, sub: String) { g(0, type); g(5, Integer.toHexString(handle++).uppercase()); g(100, "AcDbEntity"); g(8, "0"); g(100, sub) }
+
+        g(0, "SECTION"); g(2, "HEADER"); g(9, "\$ACADVER"); g(1, "AC1015"); g(9, "\$HANDSEED"); g(5, "FFFF"); g(9, "\$INSUNITS"); g(70, 4); g(0, "ENDSEC")
+        g(0, "SECTION"); g(2, "TABLES")
+        g(0, "TABLE"); g(2, "LTYPE"); g(5, "10"); g(100, "AcDbSymbolTable"); g(70, 1)
+        g(0, "LTYPE"); g(5, "11"); g(100, "AcDbSymbolTableRecord"); g(100, "AcDbLinetypeTableRecord"); g(2, "CONTINUOUS"); g(70, 0)
+        g(3, "Solid line"); g(72, 65); g(73, 0); g(40, 0.0); g(0, "ENDTAB")
+        g(0, "TABLE"); g(2, "LAYER"); g(5, "12"); g(100, "AcDbSymbolTable"); g(70, 1)
+        g(0, "LAYER"); g(5, "13"); g(100, "AcDbSymbolTableRecord"); g(100, "AcDbLayerTableRecord"); g(2, "0"); g(70, 0); g(62, 7); g(6, "CONTINUOUS"); g(0, "ENDTAB")
+        g(0, "ENDSEC")
+        g(0, "SECTION"); g(2, "ENTITIES")
         for (s in all(p)) {
             val c = s.circle
             if (c != null) {
-                sb.append("0\nCIRCLE\n8\n0\n10\n${f(c.cx)}\n20\n${f(c.cy)}\n30\n0.0\n40\n${f(c.r)}\n")
+                entity("CIRCLE", "AcDbCircle"); g(10, f(c.cx)); g(20, f(-c.cy)); g(30, "0.0"); g(40, f(c.r))
             } else {
-                sb.append("0\nLWPOLYLINE\n8\n0\n90\n${s.pts.size}\n70\n1\n")
-                for ((x, y) in s.pts) sb.append("10\n${f(x)}\n20\n${f(y)}\n")
+                entity("LWPOLYLINE", "AcDbPolyline"); g(90, s.pts.size); g(70, 1)
+                for ((x, y) in s.pts) { g(10, f(x)); g(20, f(-y)) }
             }
         }
-        sb.append("0\nENDSEC\n0\nEOF\n")
+        g(0, "ENDSEC"); g(0, "EOF")
         return sb.toString().toByteArray()
     }
 
@@ -40,7 +56,7 @@ object Export {
             """"areaMm2":${f(p.areaMm2)}},"holes":[$holes],"residualMm":${f(residualMm)}}""").toByteArray()
     }
 
-    /** Non-circular hole: centroid of its vertices and the diameter of the circle with the same area. */
+    /** Non-circular hole: area centroid and the diameter of the circle with the same area. */
     private fun equivalentCircle(s: Shape): Circle =
-        Circle(s.pts.sumOf { it.first } / s.pts.size, s.pts.sumOf { it.second } / s.pts.size, Math.sqrt(Segment.polyArea(s.pts) / Math.PI))
+        Segment.centroid(s.pts).let { Circle(it.first, it.second, Math.sqrt(Segment.polyArea(s.pts) / Math.PI)) }
 }

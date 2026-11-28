@@ -29,9 +29,22 @@ object Sheet {
     }
 }
 
-fun decode(jpeg: ByteArray): Mat = Imgcodecs.imdecode(MatOfByte(*jpeg), Imgcodecs.IMREAD_COLOR)
+/** Thrown inside the core for a gate failure; the scanner/server turns it into a Fault. */
+open class FaultException(val fault: Fault) : Exception(fault.message)
 
-fun encodePng(img: Mat): ByteArray = MatOfByte().also { Imgcodecs.imencode(".png", img, it) }.toArray()
+/** Collects native Mats and releases them all on close. */
+class Scope : AutoCloseable {
+    private val mats = ArrayList<Mat>()
+    operator fun <T : Mat> invoke(m: T): T = m.also { mats.add(it) }
+    override fun close() = mats.forEach { it.release() }
+}
+
+fun decode(jpeg: ByteArray): Mat = MatOfByte(*jpeg).let { b -> try { Imgcodecs.imdecode(b, Imgcodecs.IMREAD_COLOR) } finally { b.release() } }
+
+fun encodePng(img: Mat): ByteArray {
+    val b = MatOfByte()
+    try { Imgcodecs.imencode(".png", img, b); return b.toArray() } finally { b.release() }
+}
 
 /** Detects DICT_4X4_50 markers with default parameters (same as the Python oracle). id -> corners TL,TR,BR,BL. */
 fun detectMarkers(img: Mat): Map<Int, List<Point>> {
@@ -39,12 +52,19 @@ fun detectMarkers(img: Mat): Map<Int, List<Point>> {
     val det = ArucoDetector(dict, DetectorParameters(), RefineParameters())
     val corners = ArrayList<Mat>()
     val ids = Mat()
-    det.detectMarkers(img, corners, ids, ArrayList())
-    val out = HashMap<Int, List<Point>>()
-    for (i in corners.indices) {
-        out[ids.get(i, 0)[0].toInt()] = MatOfPoint2f(corners[i].reshape(2, 4)).toList()
+    try {
+        det.detectMarkers(img, corners, ids, ArrayList())
+        val out = HashMap<Int, List<Point>>()
+        for (i in corners.indices) {
+            val m = MatOfPoint2f(corners[i].reshape(2, 4))
+            out[ids.get(i, 0)[0].toInt()] = m.toList()
+            m.release()
+        }
+        return out
+    } finally {
+        corners.forEach { it.release() }
+        ids.release()
     }
-    return out
 }
 
 internal fun f(v: Double, digits: Int = 3) = String.format(Locale.ROOT, "%.${digits}f", v)

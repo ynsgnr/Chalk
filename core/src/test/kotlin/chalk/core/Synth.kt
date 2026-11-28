@@ -7,6 +7,8 @@ import org.opencv.objdetect.CharucoBoard
 import org.opencv.objdetect.Objdetect
 
 /** Synthetic photos: marker sheet + 100x60 mm part with two 8 mm holes, or a ChArUco board, under a known perspective. */
+enum class PartKind { PLAIN, NONE, EDGE, ASYM }
+
 object Synth {
     const val W = 3000
     const val H = 4000
@@ -20,7 +22,7 @@ object Synth {
 
     fun mm(v: Double) = (v * S).toInt()
 
-    fun sheet(skipMarker: Int? = null, shift46Mm: Double = 0.0): Mat {
+    fun sheet(skipMarker: Int? = null, shift46Mm: Double = 0.0, part: PartKind = PartKind.PLAIN): Mat {
         val img = Mat(mm(297.0), mm(210.0), CvType.CV_8UC3, Scalar(255.0, 255.0, 255.0))
         val dict = Objdetect.getPredefinedDictionary(Objdetect.DICT_4X4_50)
         for (id in 44..47) {
@@ -32,13 +34,17 @@ object Synth {
             val dx = if (id == 46) shift46Mm else 0.0
             m.copyTo(img.submat(mm(c.second + dx), mm(c.second + dx) + m.rows(), mm(c.first + dx), mm(c.first + dx) + m.cols()))
         }
-        Imgproc.rectangle(img, Point(mm(55.0).toDouble(), mm(100.0).toDouble()), Point(mm(155.0).toDouble() - 1, mm(160.0).toDouble() - 1), Scalar(40.0, 40.0, 40.0), -1)
-        for (cx in listOf(75.0, 135.0)) Imgproc.circle(img, Point(mm(cx).toDouble(), mm(130.0).toDouble()), mm(4.0), Scalar(255.0, 255.0, 255.0), -1, Imgproc.LINE_AA)
+        if (part != PartKind.NONE) {
+            val x0 = if (part == PartKind.EDGE) 0.0 else 55.0
+            Imgproc.rectangle(img, Point(mm(x0).toDouble(), mm(100.0).toDouble()), Point(mm(155.0).toDouble() - 1, mm(160.0).toDouble() - 1), Scalar(40.0, 40.0, 40.0), -1)
+            for (cx in listOf(75.0, 135.0)) Imgproc.circle(img, Point(mm(cx).toDouble(), mm(130.0).toDouble()), mm(4.0), Scalar(255.0, 255.0, 255.0), -1, Imgproc.LINE_AA)
+            if (part == PartKind.ASYM) Imgproc.circle(img, Point(mm(140.0).toDouble(), mm(148.0).toDouble()), mm(3.0), Scalar(255.0, 255.0, 255.0), -1, Imgproc.LINE_AA)
+        }
         return img
     }
 
     /** Camera image with the flat [src] warped by a perspective; [seed] varies the pose. */
-    fun photo(src: Mat, seed: Int = 0, scale: Double = 1.0): Mat {
+    fun photo(src: Mat, seed: Int = 0, scale: Double = 1.0, rot180: Boolean = false): Mat {
         val w = src.cols().toDouble(); val h = src.rows().toDouble()
         val a = MatOfPoint2f(Point(0.0, 0.0), Point(w, 0.0), Point(w, h), Point(0.0, h))
         val j = seed * 37.0
@@ -47,7 +53,7 @@ object Synth {
             Point(W / 2 - s * 1300 + j, H / 2 - s * 1800 + 60), Point(W / 2 + s * 1300, H / 2 - s * 1800 - 40 + j),
             Point(W / 2 + s * 1350 - j, H / 2 + s * 1850), Point(W / 2 - s * 1250, H / 2 + s * 1780 - j),
         )
-        val m = Imgproc.getPerspectiveTransform(a, b)
+        val m = Imgproc.getPerspectiveTransform(a, if (rot180) MatOfPoint2f(*b.toArray().let { arrayOf(it[2], it[3], it[0], it[1]) }) else b)
         val out = Mat()
         Imgproc.warpPerspective(src, out, m, Size(W.toDouble(), H.toDouble()), Imgproc.INTER_AREA, Core.BORDER_CONSTANT, Scalar(120.0, 120.0, 120.0))
         return out

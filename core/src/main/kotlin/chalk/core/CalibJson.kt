@@ -4,6 +4,7 @@ package chalk.core
 object CalibJson {
     fun write(c: Calib): String {
         val s = c.settings
+        require((c.matrix + c.distortion + c.rms).all { it.isFinite() }) { "calib has NaN/Infinity values" }
         fun arr(a: DoubleArray) = a.joinToString(",", "[", "]") { it.toString() }
         return """{"matrix":${arr(c.matrix)},"distortion":${arr(c.distortion)},"rms":${c.rms},"frames":${c.frames},""" +
             """"settings":{"focusDiopters":${s.focusDiopters},"exposureNs":${s.exposureNs},"iso":${s.iso},""" +

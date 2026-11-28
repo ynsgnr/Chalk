@@ -3,6 +3,7 @@ package chalk.core
 import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
+import org.opencv.core.MatOfFloat
 import org.opencv.core.MatOfInt
 import org.opencv.core.MatOfPoint
 import org.opencv.core.MatOfPoint2f
@@ -24,65 +25,109 @@ class Circle(val cx: Double, val cy: Double, val r: Double)
 class Part(val outer: Shape, val holes: List<Shape>, val widthMm: Double, val heightMm: Double, val areaMm2: Double)
 
 object Segment {
-    private const val UP = 2              // contour tracing at 2x resolution (edge error 0.025 mm)
-    private const val CIRCLE_TOL_MM = 0.1
+    private const val UP = 2              // contour tracing at 2x resolution
+    private const val HALF_PX_MM = 0.5 / UP / Sheet.PPM   // boundary pixels sit this far inside the true edge
+    private const val MIN_CONTRAST = 20.0 // Otsu threshold below this = nothing on the sheet
+    private const val CIRCLE_TOL_MM = 0.05
     private const val MIN_AREA_MM2 = 100.0
     private const val MIN_HOLE_MM2 = 3.0
 
-    /** Finds the largest part on the rectified sheet, ignoring the marker areas and the check-bar strip. Null if none. */
-    fun find(rect: Mat): Part? {
-        val gray = Mat()
+    /** Finds the largest part on the rectified sheet, ignoring marker areas and the check-bar strip. Throws FaultException. */
+    fun find(rect: Mat): Part = Scope().use { s ->
+        val gray = s(Mat())
         Imgproc.cvtColor(rect, gray, Imgproc.COLOR_BGR2GRAY)
         Imgproc.GaussianBlur(gray, gray, Size(5.0, 5.0), 0.0)
-        val roi = roiMask(gray.size())
-        val paper = paperLevel(gray, roi)
-        val diff = Mat()
+        val roi = s(roiMask(gray.size()))
+        val paper = paperLevel(s, gray, roi)
+        val diff = s(Mat())
         Core.absdiff(gray, Scalar(paper), diff)
-        Core.bitwise_and(diff, diff, diff, roi)
-        val big = Mat()
-        Imgproc.resize(diff, big, Size(), UP.toDouble(), UP.toDouble(), Imgproc.INTER_CUBIC)
-        val mask = Mat()
-        Imgproc.threshold(big, mask, 0.0, 255.0, Imgproc.THRESH_BINARY or Imgproc.THRESH_OTSU)  // 50% edge, no bias
-        Imgproc.morphologyEx(mask, mask, Imgproc.MORPH_OPEN, Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(3.0, 3.0)))
+        val masked = s(Mat())
+        Core.bitwise_and(diff, roi, masked)   // 255-mask AND keeps the value; outside the ROI it is 0
+        val big = s(Mat())
+        Imgproc.resize(masked, big, Size(), UP.toDouble(), UP.toDouble(), Imgproc.INTER_CUBIC)
+        if (Core.minMaxLoc(big).maxVal < 2 * MIN_CONTRAST) throw missing()   // Otsu is meaningless on a flat image
+        val mask = s(Mat())
+        val otsu = Imgproc.threshold(big, mask, 0.0, 255.0, Imgproc.THRESH_BINARY or Imgproc.THRESH_OTSU)  // 50% edge, no bias
+        if (otsu < MIN_CONTRAST) throw missing()
+        val k = s(Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(3.0, 3.0)))
+        Imgproc.morphologyEx(mask, mask, Imgproc.MORPH_OPEN, k)
 
         val contours = ArrayList<MatOfPoint>()
-        val hier = Mat()
+        val hier = s(Mat())
         Imgproc.findContours(mask, contours, hier, Imgproc.RETR_CCOMP, Imgproc.CHAIN_APPROX_NONE)
-        val px2 = Sheet.PPM * UP * Sheet.PPM * UP
-        var best = -1
-        var bestArea = MIN_AREA_MM2 * px2
-        for (i in contours.indices) {
-            if (hier.get(0, i)[3] >= 0) continue
-            val a = Imgproc.contourArea(contours[i])
-            if (a > bestArea) { best = i; bestArea = a }
-        }
-        if (best < 0) return null
+        try {
+            val px2 = Sheet.PPM * UP * Sheet.PPM * UP
+            var best = -1
+            var bestArea = MIN_AREA_MM2 * px2
+            for (i in contours.indices) {
+                if (hier.get(0, i)[3] >= 0) continue
+                val a = Imgproc.contourArea(contours[i])
+                if (a > bestArea) { best = i; bestArea = a }
+            }
+            if (best < 0) throw missing()
+            if (touchesBorder(s, roi, contours[best]))
+                throw FaultException(Fault("part_touches_border", "Part touches the edge of the usable area", "move the part inside the markers"))
 
-        val outer = toShape(contours[best], grow = 0.5)
-        val holes = contours.indices.filter { hier.get(0, it)[3].toInt() == best && Imgproc.contourArea(contours[it]) >= MIN_HOLE_MM2 * px2 }
-            .map { toShape(contours[it], grow = -0.5) }
-        val xs = outer.pts.map { it.first }
-        val ys = outer.pts.map { it.second }
-        return Part(outer, holes, xs.max() - xs.min(), ys.max() - ys.min(), polyArea(outer.pts))
+            val outer = toShape(contours[best], HALF_PX_MM)
+            val holes = contours.indices
+                .filter { hier.get(0, it)[3].toInt() == best && Imgproc.contourArea(contours[it]) >= MIN_HOLE_MM2 * px2 }
+                .map { toShape(contours[it], -HALF_PX_MM) }
+            val xs = outer.pts.map { it.first }
+            val ys = outer.pts.map { it.second }
+            Part(outer, holes, xs.max() - xs.min(), ys.max() - ys.min(), polyArea(outer.pts))
+        } finally {
+            contours.forEach { it.release() }
+        }
     }
 
-    /** Pixel (centre convention) of the 2x image -> sheet mm. [grow] is the half-pixel boundary correction for circles. */
-    private fun toShape(c: MatOfPoint, grow: Double): Shape {
+    private fun missing() = FaultException(Fault("part_missing", "No part found on the sheet", "place the part inside the markers"))
+
+    /** True if any contour pixel lies on or next to the unusable area (outside the ROI mask). */
+    private fun touchesBorder(s: Scope, roi: Mat, c: MatOfPoint): Boolean {
+        val roi2 = s(Mat())
+        Imgproc.resize(roi, roi2, Size(), UP.toDouble(), UP.toDouble(), Imgproc.INTER_NEAREST)
+        val inner = s(Mat())
+        Imgproc.erode(roi2, inner, s(Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(5.0, 5.0))))
+        val w = inner.cols()
+        val data = ByteArray(w * inner.rows()).also { inner.get(0, 0, it) }
+        return c.toArray().any { data[it.y.toInt() * w + it.x.toInt()].toInt() == 0 }
+    }
+
+    /** 2x pixel (centre convention) -> sheet mm; the polygon/circle is moved [d] mm outward from the filled region. */
+    private fun toShape(c: MatOfPoint, d: Double): Shape {
+        val src = MatOfPoint2f(*c.toArray())
         val approx = MatOfPoint2f()
-        Imgproc.approxPolyDP(MatOfPoint2f(*c.toArray()), approx, 1.0, true)
+        Imgproc.approxPolyDP(src, approx, 1.0, true)
         fun mm(p: Point) = Pair(((p.x + 0.5) / UP - 0.5) / Sheet.PPM, ((p.y + 0.5) / UP - 0.5) / Sheet.PPM)
-        val pts = approx.toArray().map(::mm)
+        val pts = offset(approx.toArray().map(::mm), d)
         val dense = c.toArray().map(::mm)
+        src.release(); approx.release()
         val fit = fitCircle(dense)
         val circle = fit?.takeIf { cc -> dense.all { abs(hypot(it.first - cc.cx, it.second - cc.cy) - cc.r) <= CIRCLE_TOL_MM } }
-            ?.let { Circle(it.cx, it.cy, it.r + grow / UP / Sheet.PPM) }
+            ?.let { Circle(it.cx, it.cy, it.r + d) }
         return Shape(pts, circle)
     }
 
+    /** Moves each vertex of a closed polygon by [d] along the miter of its outward normals (negative = inward). */
+    private fun offset(p: List<Pt>, d: Double): List<Pt> {
+        if (p.size < 3) return p
+        val sign = if (signedArea(p) > 0) 1.0 else -1.0
+        fun normal(a: Pt, b: Pt): Pt {
+            val l = hypot(b.first - a.first, b.second - a.second).coerceAtLeast(1e-9)
+            return sign * (b.second - a.second) / l to -sign * (b.first - a.first) / l
+        }
+        return p.indices.map { i ->
+            val a = p[(i + p.size - 1) % p.size]; val q = p[i]; val b = p[(i + 1) % p.size]
+            val n1 = normal(a, q); val n2 = normal(q, b)
+            val k = d / (1 + n1.first * n2.first + n1.second * n2.second).coerceAtLeast(0.2)
+            q.first + k * (n1.first + n2.first) to q.second + k * (n1.second + n2.second)
+        }
+    }
+
     /** Most common gray level inside the region of interest = the paper. */
-    private fun paperLevel(gray: Mat, roi: Mat): Double {
-        val hist = Mat()
-        Imgproc.calcHist(listOf(gray), MatOfInt(0), roi, hist, MatOfInt(256), org.opencv.core.MatOfFloat(0f, 256f))
+    private fun paperLevel(s: Scope, gray: Mat, roi: Mat): Double {
+        val hist = s(Mat())
+        Imgproc.calcHist(listOf(gray), s(MatOfInt(0)), roi, hist, s(MatOfInt(256)), s(MatOfFloat(0f, 256f)))
         return Core.minMaxLoc(hist).maxLoc.y
     }
 
@@ -117,9 +162,22 @@ object Segment {
         return Circle(mx + uc, my + vc, sqrt(uc * uc + vc * vc + (suu + svv) / p.size))
     }
 
-    fun polyArea(p: List<Pt>): Double {
+    private fun signedArea(p: List<Pt>): Double {
         var a = 0.0
         for (i in p.indices) { val q = p[(i + 1) % p.size]; a += p[i].first * q.second - q.first * p[i].second }
-        return abs(a) / 2
+        return a / 2
+    }
+
+    fun polyArea(p: List<Pt>) = abs(signedArea(p))
+
+    /** Area centroid of a polygon. */
+    fun centroid(p: List<Pt>): Pt {
+        var a = 0.0; var cx = 0.0; var cy = 0.0
+        for (i in p.indices) {
+            val q = p[(i + 1) % p.size]
+            val cr = p[i].first * q.second - q.first * p[i].second
+            a += cr; cx += (p[i].first + q.first) * cr; cy += (p[i].second + q.second) * cr
+        }
+        return if (abs(a) < 1e-12) p[0] else cx / (3 * a) to cy / (3 * a)
     }
 }

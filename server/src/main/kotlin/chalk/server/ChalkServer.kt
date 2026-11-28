@@ -239,7 +239,7 @@ private class ChalkApp(
                         "flatten the sheet, check the light"), true)
                 } else {
                     val id = store.nextId()
-                    store.saveScan(id, shot.jpeg, metaJson(shot) { put("id", id); put("residualMm", r.residualMm) }, r.files)
+                    store.saveScan(id, shot.jpeg, metaJson(shot) { put("id", id); put("residualMm", r.residualMm) }, withScanId(r.files, id))
                     residualFault = null
                     json(buildJsonObject { put("id", id) })
                 }
@@ -281,4 +281,11 @@ private class ChalkApp(
             json(buildJsonObject { put("rms", c.rms); put("frames", c.frames) })
         } finally { busy.unlock() }
     }
+}
+
+/** The scanner does not know the store's id: stamp it into measurements.json. */
+private fun withScanId(files: Map<String, ByteArray>, id: String): Map<String, ByteArray> {
+    val m = files["measurements.json"] ?: return files
+    val o = Json.parseToJsonElement(m.decodeToString()).jsonObject
+    return files + ("measurements.json" to JsonObject(o + ("id" to JsonPrimitive(id))).toString().encodeToByteArray())
 }

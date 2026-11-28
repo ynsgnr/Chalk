@@ -19,3 +19,10 @@ Gates for `/scan`: all 4 markers (44 TL, 45 TR, 46 BR, 47 BL), marker residual <
 Gate messages (exact wording style): "Marker 46 (bottom-right) not found" / "move the sheet or the light"; "Residual 0.41 mm > 0.30 limit" / "flatten the sheet, check the light"; "Focus changed since calibration" / "recalibrate".
 Static UI is served at `/` (index = Scan) from `web/`; pages: `/` Scan, `/result.html?id=`, `/history.html`, `/setup.html`.
 Scan files: DXF in mm, origin top-left of sheet, LWPOLYLINE/CIRCLE/ARC. `measurements.json`: `{id, sheetMm:[210,297], pxPerMm:10, outline:{widthMm,heightMm,areaMm2}, holes:[{cxMm,cyMm,dMm}], residualMm}`.
+
+## Decisions made in review
+- DXF: units mm, origin at the sheet's top-left, **y points up** (y' = -y), so CAD shows the part upright. SVG and measurements.json stay y-down, sheet-mm viewBox 0 0 210 297.
+- Gate order: resolution (different image size than calibration), markers, residual, settings.
+- Extra fault codes: `part_missing` ("No part found on the sheet" / "place the part inside the markers"), `part_touches_border` ("Part touches the edge of the usable area" / "move the part inside the markers"), `camera_unavailable` ("Camera not responding" / "check the phone: reopen the Chalk app"), `calib_unavailable`.
+- Residual faults clear after 30 s and do not block the button; marker, settings and calibration faults do.
+- Arcs: outline arcs are not emitted yet (polylines + CIRCLE for round holes).

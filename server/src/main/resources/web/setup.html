@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chalk · Setup</title>
+<link rel="stylesheet" href="vendor/pico.min.css"><link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="chalk.css">
+<script defer src="common.js"></script><script defer src="setup.js"></script><script defer src="vendor/alpine.min.js"></script>
+<body class="app" x-data="setup">
+<aside>
+  <h1 class="mark">Chalk</h1>
+  <nav aria-label="Pages"><a href="/">Scan</a><a :href="$store.s.resultHref" href="result.html">Result</a><a href="history.html">History</a><a href="setup.html" aria-current="page">Setup</a></nav>
+</aside>
+<main>
+  <div class="bar"><span class="chip" :class="$store.s.chip" role="status"><span aria-hidden="true" x-text="$store.s.icon"></span><span x-text="$store.s.label">Connecting...</span></span></div>
+  <div class="alerts">
+    <template x-for="f in $store.s.faults" :key="f.code"><div class="alert" :class="f.severity" role="alert"><b x-text="f.message + ': ' + f.action"></b><small x-text="'since ' + hhmm(f.sinceMs)"></small></div></template>
+    <template x-if="msg"><div class="alert caution" role="alert"><b x-text="msg"></b></div></template>
+  </div>
+  <div class="block" x-show="$store.s.cal.state && $store.s.cal.state !== 'ok'" x-cloak>
+    <button class="btn" id="calib" @click="frame()" :aria-disabled="busy ? 'true' : 'false'" x-text="'Calibrate (' + n + '/20 frames)'">Calibrate (0/20 frames)</button>
+    <button class="btn" id="solve" x-show="n >= 20" @click="solve()">Solve</button>
+  </div>
+  <details :open="$store.s.attention">
+    <summary x-text="$store.s.attention ? 'Device & server' : 'Device & server (all fine)'">Device &amp; server</summary>
+    <div class="block">
+      <div class="row"><span>URL</span><span class="num" x-text="$store.s.device.url"></span></div>
+      <div class="row"><span>Battery</span><span class="num" x-text="$store.s.device.batteryPct + ' %'"></span></div>
+      <div class="row"><span>Temp</span><span class="num" x-text="$store.s.device.tempC + ' °C'"></span></div>
+      <div class="row"><span>Calibration</span><span class="num" x-text="$store.s.cal.state + ' · ' + ($store.s.cal.rms ?? 0).toFixed(2) + ' px'"></span></div>
+      <div class="row"><span>Last scan</span><span class="num" x-text="$store.s.last ? $store.s.last.id + ' · ' + hhmm($store.s.last.timeMs) : 'none'"></span></div>
+    </div>
+  </details>
+</main>

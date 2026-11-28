@@ -48,21 +48,30 @@ class Calibrator {
         FrameResult(true, n, obj.size)
     }
 
-    @Synchronized fun solve(settings: CaptureSettings): Calib = Scope().use { s ->
-        if (obj.size < MIN_FRAMES) throw fail("Only ${obj.size} calibration frames, need $MIN_FRAMES", "capture more frames")
-        val k = s(Mat())
-        val d = s(Mat())
-        val rvecs = ArrayList<Mat>()
-        val tvecs = ArrayList<Mat>()
+    private class Fit(val rms: Double, val k: DoubleArray, val d: DoubleArray, val err: DoubleArray)
+
+    private fun calibrate(keep: List<Int>): Fit = Scope().use { s ->
+        val k = s(Mat()); val d = s(Mat()); val err = s(Mat())
+        val rv = ArrayList<Mat>(); val tv = ArrayList<Mat>()
         val rms = try {
-            Calib3d.calibrateCamera(obj, img, size, k, d, rvecs, tvecs)
-        } finally {
-            (rvecs + tvecs).forEach { it.release() }
+            Calib3d.calibrateCameraExtended(keep.map { obj[it] }, keep.map { img[it] }, size, k, d, rv, tv, s(Mat()), s(Mat()), err, Calib3d.CALIB_FIX_K3)
+        } finally { (rv + tv).forEach { it.release() } }
+        Fit(rms, DoubleArray(9).also { k.get(0, 0, it) }, DoubleArray(d.total().toInt()).also { d.get(0, 0, it) },
+            DoubleArray(keep.size).also { err.get(0, 0, it) })
+    }
+
+    /** Fits all frames; while RMS is over the limit, drops the worst-fitting eighth (never below [MIN_FRAMES]) and refits. */
+    @Synchronized fun solve(settings: CaptureSettings): Calib {
+        if (obj.size < MIN_FRAMES) throw fail("Only ${obj.size} calibration frames, need $MIN_FRAMES", "capture more frames")
+        var keep = obj.indices.toList()
+        while (true) {
+            val r = calibrate(keep)
+            if (r.rms <= MAX_RMS) return Calib(r.k, r.d, r.rms, keep.size, settings)
+            val drop = maxOf(1, keep.size / 8)
+            if (!(r.rms.isFinite()) || keep.size - drop < MIN_FRAMES)
+                throw fail("Calibration RMS ${f(r.rms, 2)} px > $MAX_RMS limit", "recapture frames with the board flat and sharp")
+            keep = keep.indices.sortedBy { r.err[it] }.dropLast(drop).map { keep[it] }.sorted()
         }
-        if (!(rms <= MAX_RMS)) throw fail("Calibration RMS ${f(rms, 2)} px > $MAX_RMS limit", "recapture frames with the board flat and sharp")
-        val kk = DoubleArray(9).also { k.get(0, 0, it) }
-        val dd = DoubleArray(d.total().toInt()).also { d.get(0, 0, it) }
-        Calib(kk, dd, rms, obj.size, settings)
     }
 
     private fun fail(msg: String, action: String) = CalibException(Fault("calibration_failed", msg, action))

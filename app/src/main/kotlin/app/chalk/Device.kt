@@ -16,7 +16,7 @@ const val PORT = 8080
 object Prefs {
     private fun sp(c: Context) = c.getSharedPreferences("chalk", Context.MODE_PRIVATE)
 
-    fun token(c: Context): String = sp(c).getString("token", null) ?: run {
+    @Synchronized fun token(c: Context): String = sp(c).getString("token", null) ?: run {
         val b = ByteArray(12).also { SecureRandom().nextBytes(it) }
         b.joinToString("") { "%02x".format(it) }.also { sp(c).edit().putString("token", it).apply() }
     }
@@ -42,8 +42,9 @@ object AppState {
 }
 
 fun localIp(): String? = runCatching {
-    NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
-        .flatMap { it.inetAddresses.toList() }.filterIsInstance<Inet4Address>().firstOrNull()?.hostAddress
+    val ifs = NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
+    fun v4(l: List<NetworkInterface>) = l.flatMap { it.inetAddresses.toList() }.filterIsInstance<Inet4Address>().firstOrNull()?.hostAddress
+    v4(ifs.filter { it.name == "wlan0" }) ?: v4(ifs)
 }.getOrNull()
 
 fun serverUrl() = "http://${localIp() ?: "<no-wifi>"}:$PORT"

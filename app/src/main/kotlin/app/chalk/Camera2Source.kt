@@ -33,7 +33,11 @@ import kotlin.coroutines.suspendCoroutine
 
 /** Camera2 implementation: one persistent session (low-res YUV preview + full-res JPEG), all 3A locked. */
 @SuppressLint("MissingPermission")
-class Camera2Source(private val ctx: Context, private val cfg: LockConfig = LockConfig()) : CameraSource {
+class Camera2Source(
+    private val ctx: Context,
+    private val cfg: LockConfig = LockConfig(),
+    private val onLost: () -> Unit = {},
+) : CameraSource {
     /** Capture lock values; distance in metres to the sheet, exposure in ms. Tune via [Prefs]. */
     data class LockConfig(val distanceM: Float = 0.35f, val exposureMs: Double = 10.0, val iso: Int = 200, val tele: Boolean = false)
 
@@ -65,8 +69,11 @@ class Camera2Source(private val ctx: Context, private val cfg: LockConfig = Lock
         physicalId = physical
         chars = mgr.getCameraCharacteristics(physical ?: logical)
         val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)!!
-        val jpegSize = map.getOutputSizes(ImageFormat.JPEG).maxBy { it.width.toLong() * it.height }
+        val jpegSize = (map.getOutputSizes(ImageFormat.JPEG).toList() + (map.getHighResolutionOutputSizes(ImageFormat.JPEG)?.toList() ?: emptyList()))
+            .maxBy { it.width.toLong() * it.height }
+        Log.i(TAG, "jpeg size chosen ${jpegSize.width}x${jpegSize.height}")
         val prevSize = previewSize(map.getOutputSizes(ImageFormat.YUV_420_888).toList(), jpegSize)
+        val awbModes = chars.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES) ?: intArrayOf()
         val minFocus = chars.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f
         val expRange = chars.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
         val isoRange = chars.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
@@ -77,7 +84,7 @@ class Camera2Source(private val ctx: Context, private val cfg: LockConfig = Lock
             focusDiopters = focusDiopters(cfg.distanceM, minFocus),
             exposureNs = expNs,
             iso = if (isoRange != null) clampTo(cfg.iso, isoRange.lower, isoRange.upper) else cfg.iso,
-            whiteBalance = "daylight", ois = oisOn,
+            whiteBalance = if (awbModes.contains(CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT)) "daylight" else "auto-locked", ois = oisOn,
             width = jpegSize.width, height = jpegSize.height,
             cameraId = if (physical != null) "$logical/$physical" else logical,
         )
@@ -132,8 +139,8 @@ class Camera2Source(private val ctx: Context, private val cfg: LockConfig = Lock
         val opened = CountDownLatch(1)
         mgr.openCamera(id, object : CameraDevice.StateCallback() {
             override fun onOpened(d: CameraDevice) { device = d; opened.countDown() }
-            override fun onDisconnected(d: CameraDevice) { Log.w(TAG, "camera disconnected"); d.close(); device = null }
-            override fun onError(d: CameraDevice, e: Int) { Log.e(TAG, "camera error $e"); d.close(); device = null; opened.countDown() }
+            override fun onDisconnected(d: CameraDevice) { lost(d, "camera disconnected") }
+            override fun onError(d: CameraDevice, e: Int) { lost(d, "camera error $e"); opened.countDown() }
         }, handler)
         check(opened.await(10, TimeUnit.SECONDS) && device != null) { "camera did not open" }
 
@@ -155,6 +162,14 @@ class Camera2Source(private val ctx: Context, private val cfg: LockConfig = Lock
         session!!.setRepeatingRequest(req, null, handler)
     }
 
+    private fun lost(d: CameraDevice, why: String) {
+        Log.w(TAG, why)
+        session = null; device = null
+        d.close()
+        AppState.serviceUp = false
+        onLost()
+    }
+
     private fun applyLock(b: CaptureRequest.Builder) {
         b.set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
         b.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
@@ -162,9 +177,11 @@ class Camera2Source(private val ctx: Context, private val cfg: LockConfig = Lock
         b.set(CaptureRequest.SENSOR_SENSITIVITY, lock.iso)
         b.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)
         b.set(CaptureRequest.LENS_FOCUS_DISTANCE, lock.focusDiopters)
-        val awb = chars.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES) ?: intArrayOf()
-        if (awb.contains(CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT)) b.set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT)
-        else b.set(CaptureRequest.CONTROL_AWB_LOCK, true)
+        b.set(CaptureRequest.CONTROL_AE_LOCK, true)
+        if (lock.whiteBalance == "daylight") b.set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT)
+        else { b.set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO); b.set(CaptureRequest.CONTROL_AWB_LOCK, true) }
+        b.set(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_FAST)
+        b.set(CaptureRequest.EDGE_MODE, CaptureRequest.EDGE_MODE_FAST)
         val ois = chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION) ?: intArrayOf()
         if (ois.contains(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF)) b.set(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF)
         b.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF)
@@ -213,6 +230,9 @@ class Camera2Source(private val ctx: Context, private val cfg: LockConfig = Lock
             "afMode" to res.get(CaptureResult.CONTROL_AF_MODE),
             "oisMode" to res.get(CaptureResult.LENS_OPTICAL_STABILIZATION_MODE),
             "jpegBytes" to p.jpeg!!.size,
+            "aeLock" to true, "awbLock" to (lock.whiteBalance != "daylight"),
+            "noiseReduction" to "FAST", "edgeMode" to "FAST",
+            "applied" to "AE off, AF off, OIS off if available, distortion correction off if available",
         )
         val meta = metaJson(lock, now, extra)
         lastMeta = meta

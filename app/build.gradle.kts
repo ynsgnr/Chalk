@@ -9,6 +9,8 @@ android {
     defaultConfig {
         applicationId = "app.chalk"
         minSdk = 24
+        // 35 = Android 15 = LineageOS 22.2 on the Mi 6. Consequences: camera FGS needs FOREGROUND_SERVICE_CAMERA + CAMERA granted
+        // before start, and edge-to-edge is enforced (MainActivity applies window insets). See README.md.
         targetSdk = 35
         versionCode = 1
         versionName = "0.1"

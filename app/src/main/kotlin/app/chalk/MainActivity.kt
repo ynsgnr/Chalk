@@ -50,8 +50,7 @@ class MainActivity : Activity() {
             }
         }
         setContentView(root)
-        if (!hasCamera()) requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
-        askBatteryExemption()
+        if (!hasCamera()) requestPermissions(permissionsWanted(), 1) else askBatteryExemption()
         maybeLockTask()
     }
 
@@ -62,7 +61,12 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(code: Int, p: Array<out String>, r: IntArray) {
         if (hasCamera()) CameraService.start(this)
+        askBatteryExemption() // chained after the permission dialogs so the two prompts do not collide
     }
+
+    private fun permissionsWanted() =
+        if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.CAMERA, Manifest.permission.POST_NOTIFICATIONS)
+        else arrayOf(Manifest.permission.CAMERA)
 
     private fun hasCamera() = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 
@@ -74,8 +78,8 @@ class MainActivity : Activity() {
 
     private fun askBatteryExemption() {
         val pm = getSystemService(PowerManager::class.java)
-        if (pm.isIgnoringBatteryOptimizations(packageName) || Prefs.flag(this, "battery_asked")) return
-        Prefs.setFlag(this, "battery_asked", true)
+        if (pm.isIgnoringBatteryOptimizations(packageName) || !hasCamera()) return
+        // Asked again on the next launch until the user answers yes (the system dialog gives no result to record).
         runCatching { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
     }
 

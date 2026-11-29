@@ -118,6 +118,9 @@ private class ChalkApp(
                 }
             }
         }
+        get("/layout") { store.layout()?.let { json(it) } ?: notFound() }
+        post("/layout") { saveLayout() }
+        delete("/layout") { store.deleteLayout(); call.respond(HttpStatusCode.NoContent) }
         delete("/calib/frames") { store.clearFrames(); call.respond(HttpStatusCode.NoContent) }
         post("/calib/frame") { calibFrame() }
         post("/calib/solve") { calibSolve() }
@@ -231,6 +234,7 @@ private class ChalkApp(
             put("boardCorners", boardCorners)
             put("markersSeen", JsonArray((seen ?: emptySet()).sorted().map { JsonPrimitive(it) }))
             put("settingsLocked", calib != null && calib.settings == camera.settings)
+            put("layout", store.layout()?.let { l -> buildJsonObject { put("name", l["name"]!!); put("canvasPx", l["canvasPx"]!!) } } ?: JsonNull)
             put("lastScan", last?.let { buildJsonObject { put("id", it.first); put("timeMs", it.second) } } ?: JsonNull)
             put("device", buildJsonObject { put("batteryPct", d.batteryPct); put("tempC", d.tempC); put("url", d.url) })
             put("updatedMs", now)
@@ -269,6 +273,19 @@ private class ChalkApp(
     private suspend fun RoutingContext.gate(f: Fault, remember: Boolean) {
         if (remember) residualFault = f to System.currentTimeMillis()
         fail(HttpStatusCode.UnprocessableEntity, f)
+    }
+
+    /** The tablet page reports where its four markers are, in screen pixels. Checked for shape, then stored. */
+    private suspend fun RoutingContext.saveLayout() {
+        val j = try { Json.parseToJsonElement(call.receiveText()).jsonObject } catch (e: Exception) { null }
+        fun pt(e: JsonElement?) = (e as? JsonArray)?.takeIf { it.size == 2 }?.map { (it as? JsonPrimitive)?.doubleOrNull }?.takeIf { v -> v.all { it != null } }
+        val canvas = (j?.get("canvasPx") as? JsonArray)?.map { (it as? JsonPrimitive)?.intOrNull }
+        val markers = j?.get("markersPx") as? JsonObject
+        val ok = j != null && canvas != null && canvas.size == 2 && canvas.all { it != null && it in 100..20000 } &&
+            markers != null && listOf("44", "45", "46", "47").all { id -> (markers[id] as? JsonArray)?.let { c -> c.size == 4 && c.all { pt(it) != null } } == true }
+        if (!ok) return fail(HttpStatusCode.BadRequest, Fault("bad_layout", "Layout is not valid", "reload the tablet page"))
+        store.saveLayout(j!!)
+        call.respond(HttpStatusCode.NoContent)
     }
 
     private suspend fun RoutingContext.calibFrame() {

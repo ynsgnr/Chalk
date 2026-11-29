@@ -34,6 +34,12 @@
     </details>
     <div class="alert" :class="result.ok ? 'ok' : 'warn'" role="alert" x-show="result.text" x-cloak><b id="result" x-text="result.text"></b></div>
   </section>
+  <section class="block" aria-labelledby="tab-h">
+    <h3 id="tab-h">Tablet screen</h3>
+    <div class="row"><span>Pattern</span><span class="num" id="tab-sum" x-text="$store.s.layout ? 'on screen · ' + $store.s.layout.canvasPx[0] + ' x ' + $store.s.layout.canvasPx[1] + ' px' : 'not shown'"></span></div>
+    <p class="dim hint">Open Chalk in the tablet's browser, then this link: the tablet shows four markers on its exact pixel grid.</p>
+    <a href="tablet.html" id="tab-link" role="button" class="btn">Open the tablet pattern</a>
+  </section>
   <details :open="$store.s.attention">
     <summary x-text="$store.s.attention ? 'Device & server' : 'Device & server (all fine)'">Device &amp; server</summary>
     <div class="block">

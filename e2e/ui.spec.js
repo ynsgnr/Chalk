@@ -208,3 +208,32 @@ test('part height is sent with the scan and remembered', async ({ page }) => {
   await expect(page.locator('#height')).toHaveValue('8.5');
   await expect(page.locator('#backlit')).toBeChecked();
 });
+
+test.describe('tablet pattern page', () => {
+  test.use({ viewport: { width: 500, height: 350 }, deviceScaleFactor: 2 });
+  test('draws the markers on the exact pixel grid and reports the layout', async ({ page, request: r }) => {
+    await r.delete('/layout?token=demo');
+    await open(page, '/tablet.html?nostart=1');
+    await expect.poll(async () => (await r.get('/layout?token=demo')).status(), { timeout: 5000 }).toBe(200);
+    const l = await (await r.get('/layout?token=demo')).json();
+    expect(l.canvasPx).toEqual([1000, 700]);          // CSS 500x350 at DPR 2: one canvas pixel per device pixel
+    expect(l.cellPx).toBe(25);
+    expect(l.markersPx['44'][0]).toEqual([25, 25]);
+    expect(l.markersPx['46'][2]).toEqual([975, 675]);
+    const px = await page.evaluate(() => {
+      const c = document.getElementById('c'), g = c.getContext('2d');
+      const v = (x, y) => g.getImageData(x, y, 1, 1).data[0];
+      return { w: c.width, h: c.height, border: v(35, 35), hole: v(25 + 3 * 25 + 10, 25 + 25 + 10), paper: v(500, 350), inside46: v(900, 600) };
+    });
+    expect(px.w).toBe(1000); expect(px.h).toBe(700);
+    expect(px.border).toBe(0);      // marker 44 top row is black
+    expect(px.hole).toBe(255);      // marker 44 row 1, column 3 is white
+    expect(px.paper).toBe(255);     // the window area stays white
+  });
+  test('1-pixel test strips and the readout appear on request', async ({ page }) => {
+    await open(page, '/tablet.html?nostart=1&test=1&info=1');
+    await expect(page.locator('#info')).toContainText('1000x700 px');
+    const lines = await page.evaluate(() => { const g = document.getElementById('c').getContext('2d'); const d = g.getImageData(375, 240, 4, 1).data; return [0, 1, 2, 3].map(i => d[i * 4]); });
+    expect(lines).toEqual([0, 255, 0, 255]);   // alternating single-pixel columns survive
+  });
+});

@@ -79,7 +79,7 @@ body.app > main { order: 1; flex: 1; padding: 14px; display: flex; flex-directio
 .vf.big { position: fixed; inset: 0; z-index: 10; max-height: none; width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; background: var(--bg); cursor: zoom-out; }
 .vf img, .vf svg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .vf svg { fill: none; stroke: var(--chalk); stroke-width: 1.2; stroke-dasharray: 6 4; opacity: .7; pointer-events: none; }
-.vf-note { margin: 0; font-size: .9rem; }
+.vf-note, .hint { margin: 0; font-size: .9rem; }
 
 /* result: canvas with outline, dimension arrows */
 .canvas { position: relative; overflow: hidden; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); touch-action: none; }

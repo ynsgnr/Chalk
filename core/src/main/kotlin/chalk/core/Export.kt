@@ -47,13 +47,14 @@ object Export {
         return sb.toString().toByteArray()
     }
 
-    fun measurements(id: String, p: Part, residualMm: Double): ByteArray {
+    fun measurements(id: String, p: Part, residualMm: Double, partHeightMm: Double = 0.0, cameraHeightMm: Double = 0.0): ByteArray {
         val holes = p.holes.joinToString(",") { h ->
             val c = h.circle ?: equivalentCircle(h)
             """{"cxMm":${f(c.cx)},"cyMm":${f(c.cy)},"dMm":${f(2 * c.r)}}"""
         }
         return ("""{"id":"$id","sheetMm":[210,297],"pxPerMm":10,"outline":{"widthMm":${f(p.widthMm)},"heightMm":${f(p.heightMm)},""" +
-            """"areaMm2":${f(p.areaMm2)}},"holes":[$holes],"residualMm":${f(residualMm)}}""").toByteArray()
+            """"areaMm2":${f(p.areaMm2)}},"holes":[$holes],"residualMm":${f(residualMm)}""" +
+            (if (partHeightMm > 0) ""","partHeightMm":${f(partHeightMm)},"cameraHeightMm":${f(cameraHeightMm)}""" else "") + "}").toByteArray()
     }
 
     /** Non-circular hole: area centroid and the diameter of the circle with the same area. */

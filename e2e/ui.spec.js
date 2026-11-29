@@ -190,3 +190,16 @@ test('rejected frames say why, scan page links to Setup', async ({ page }) => {
   await expect(page.getByRole('alert').first()).toContainText('Not calibrated');
   await expect(page.getByRole('link', { name: 'Open Setup' })).toHaveAttribute('href', 'setup.html');
 });
+
+test('part height is sent with the scan and remembered', async ({ page }) => {
+  await open(page);
+  const field = page.locator('#height');
+  await expect(field).toHaveValue('0');
+  await field.fill('8.5');
+  const req = page.waitForRequest(r => r.url().includes('/scan?height=8.5') && r.method() === 'POST');
+  await page.getByRole('button', { name: 'Chalk it!' }).click();
+  await req;
+  await page.waitForURL(/result\.html/);
+  await open(page);
+  await expect(page.locator('#height')).toHaveValue('8.5');
+});

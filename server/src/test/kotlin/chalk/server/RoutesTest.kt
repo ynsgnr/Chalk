@@ -61,6 +61,17 @@ class RoutesTest {
         assertEquals(0, Json.parseToJsonElement(String(call("GET", "/status").body())).jsonObject["calibration"]!!.jsonObject["pending"]!!.jsonPrimitive.int)
     }
 
+    @Test fun partHeightIsPassedToTheScannerAndRecorded() {
+        calibrate()
+        assertEquals(200, call("POST", "/scan").statusCode()); assertEquals(0.0, scanner.lastHeight)
+        val r = call("POST", "/scan?height=8.5"); assertEquals(200, r.statusCode()); assertEquals(8.5, scanner.lastHeight)
+        val id = Json.parseToJsonElement(String(r.body())).jsonObject["id"]!!.jsonPrimitive.content
+        val meta = Json.parseToJsonElement(String(call("GET", "/scans/$id/meta.json").body())).jsonObject
+        assertEquals(8.5, meta["partHeightMm"]!!.jsonPrimitive.double)
+        call("POST", "/scan?height=-3"); assertEquals(0.0, scanner.lastHeight)   // out of range falls back to 0
+        call("POST", "/scan?height=abc"); assertEquals(0.0, scanner.lastHeight)
+    }
+
     @Test fun calibrationThenOkChip() {
         calibrate()
         val s = json(call("GET", "/status")).jsonObject

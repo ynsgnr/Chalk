@@ -22,7 +22,14 @@ typealias Pt = Pair<Double, Double>
 class Shape(val pts: List<Pt>, val circle: Circle?)
 class Circle(val cx: Double, val cy: Double, val r: Double)
 
-class Part(val outer: Shape, val holes: List<Shape>, val widthMm: Double, val heightMm: Double, val areaMm2: Double)
+class Part(val outer: Shape, val holes: List<Shape>, val widthMm: Double, val heightMm: Double, val areaMm2: Double) {
+    /** Every point moves toward (cx, cy) by factor [k]: a part whose plane is above the sheet is magnified about the camera's nadir. */
+    fun scaledAbout(cx: Double, cy: Double, k: Double): Part {
+        fun sh(h: Shape) = Shape(h.pts.map { (cx + (it.first - cx) * k) to (cy + (it.second - cy) * k) },
+            h.circle?.let { Circle(cx + (it.cx - cx) * k, cy + (it.cy - cy) * k, it.r * k) })
+        return Part(sh(outer), holes.map(::sh), widthMm * k, heightMm * k, areaMm2 * k * k)
+    }
+}
 
 object Segment {
     private const val UP = 2              // contour tracing at 2x resolution

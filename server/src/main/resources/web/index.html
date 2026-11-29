@@ -25,6 +25,8 @@
     </svg>
   </div>
   <p class="num dim vf-note"><span x-text="$store.s.seen.length + ' of 4 markers seen'"></span><span x-show="$store.s.board > 0" x-text="' · board: ' + $store.s.board + ' corners (need 20 or more)'"></span> · dashed frame = A4 target, tap the picture to enlarge</p>
+  <label class="row"><span>Part height above the sheet</span><span class="num"><input type="number" id="height" min="0" max="100" step="0.1" inputmode="decimal" x-model.number="height" aria-describedby="height-hint" style="width: 6rem"> mm</span></label>
+  <p class="dim hint" id="height-hint">0 for a part lying on the sheet. On a tablet or raised surface, enter its thickness: results are rescaled to that plane.</p>
   <label class="toggle"><input type="checkbox" x-model="auto"> Auto-scan when ready (all 4 markers seen)</label>
   <button class="btn pri" :aria-disabled="(busy || $store.s.blocked) ? 'true' : 'false'" @click="chalk()" x-text="busy ? 'Chalking...' : 'Chalk it!'">Chalk it!</button>
 </main>

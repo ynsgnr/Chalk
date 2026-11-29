@@ -58,6 +58,43 @@ class ScannerTest {
         assertTrue(abs(cc - want) < 0.05, "centre distance $cc want $want")
     }
 
+    /** The PCB sits on a tablet 8.5 mm above the printed markers: the camera sees it magnified by d/(d-h), about 2 %. */
+    @Test fun partAboveTheSheetIsRescaledToItsPlane() {
+        val cam = Synth.Pinhole(d = 430.0)
+        val h = 8.5
+        val jpeg = Synth.jpeg(Synth.pinholePhoto(Synth.raisedPcbSheet(cam, h), cam))
+        fun measure(height: Double): Triple<Double, List<Triple<Double, Double, Double>>, Double> {
+            val r = scanner.scan(Shot(jpeg, Synth.settings, 0), Synth.calib, height)
+            assertIs<ScanOutcome.Ok>(r, (r as? ScanOutcome.Failed)?.fault?.message)
+            val m = String(r.files.getValue("measurements.json"))
+            fun num(key: String) = Regex("\"$key\":([0-9.]+)").find(m)!!.groupValues[1].toDouble()
+            val holes = Regex("\\{\"cxMm\":([0-9.]+),\"cyMm\":([0-9.]+),\"dMm\":([0-9.]+)\\}").findAll(m)
+                .map { Triple(it.groupValues[1].toDouble(), it.groupValues[2].toDouble(), it.groupValues[3].toDouble()) }.sortedBy { it.first }.toList()
+            return Triple(num("widthMm"), holes, num("heightMm"))
+        }
+        val raw = measure(0.0)
+        assertTrue(abs(raw.first - 29.0 * 430 / (430 - h)) < 0.12, "uncorrected width ${raw.first}: the magnification should be visible")
+        val fixed = measure(h)
+        // fillPoly includes its boundary pixels, so the drawn polygon is ~0.5 px (0.04 mm) bigger per side than the nominal outline
+        assertTrue(abs(fixed.first - 29.0) < 0.15 && abs(fixed.third - 18.85) < 0.15, "corrected ${fixed.first} x ${fixed.third}")
+        assertEquals(2, fixed.second.size)
+        for ((i, hole) in fixed.second.withIndex()) {
+            val (tx, ty, td) = Synth.raisedHoleTruth(cam, h, i)
+            assertTrue(abs(hole.first - tx) < 0.06 && abs(hole.second - ty) < 0.06, "hole $i centre ${hole.first},${hole.second} want $tx,$ty")
+            assertTrue(abs(hole.third - td) < 0.07, "hole $i diameter ${hole.third} want $td")
+        }
+        val cc = hypot(fixed.second[1].first - fixed.second[0].first, fixed.second[1].second - fixed.second[0].second)
+        val want = hypot(Synth.raisedHoleTruth(cam, h, 1).first - Synth.raisedHoleTruth(cam, h, 0).first, Synth.raisedHoleTruth(cam, h, 1).second - Synth.raisedHoleTruth(cam, h, 0).second)
+        assertTrue(abs(cc - want) < 0.06, "centre distance $cc want $want")
+    }
+
+    @Test fun partHeightBeyondTheCameraIsRejected() {
+        val cam = Synth.Pinhole(d = 430.0)
+        val jpeg = Synth.jpeg(Synth.pinholePhoto(Synth.raisedPcbSheet(cam, 5.0), cam))
+        val r = scanner.scan(Shot(jpeg, Synth.settings, 0), Synth.calib, 500.0)
+        assertEquals("part_height_invalid", (r as ScanOutcome.Failed).fault.code)
+    }
+
     @Test fun rectangleAndHoles() {
         val r = ok(good)
         assertTrue(r.residualMm < 0.3, "residual ${r.residualMm}")

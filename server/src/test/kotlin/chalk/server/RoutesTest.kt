@@ -70,6 +70,8 @@ class RoutesTest {
         assertEquals(8.5, meta["partHeightMm"]!!.jsonPrimitive.double)
         call("POST", "/scan?height=-3"); assertEquals(0.0, scanner.lastHeight)   // out of range falls back to 0
         call("POST", "/scan?height=abc"); assertEquals(0.0, scanner.lastHeight)
+        call("POST", "/scan?backlit=1"); assertTrue(scanner.lastBacklit)
+        call("POST", "/scan"); assertFalse(scanner.lastBacklit)
     }
 
     @Test fun calibrationThenOkChip() {

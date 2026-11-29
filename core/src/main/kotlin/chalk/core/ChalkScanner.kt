@@ -22,13 +22,14 @@ class ChalkScanner(private val newId: () -> String = { "scan" }) : Scanner {
         if (img.empty()) emptySet() else detectMarkers(img).keys.filter { it in Sheet.names }.toSet()
     }
 
-    override fun scan(shot: Shot, calib: Calib, partHeightMm: Double): ScanOutcome = try {
-        Scope().use { scan(it, shot, calib, partHeightMm) }
+    override fun scan(shot: Shot, calib: Calib, options: ScanOptions): ScanOutcome = try {
+        Scope().use { scan(it, shot, calib, options) }
     } catch (e: FaultException) {
         ScanOutcome.Failed(e.fault)
     }
 
-    private fun scan(s: Scope, shot: Shot, calib: Calib, partHeightMm: Double): ScanOutcome {
+    private fun scan(s: Scope, shot: Shot, calib: Calib, options: ScanOptions): ScanOutcome {
+        val partHeightMm = options.partHeightMm
         val raw = s(decode(shot.jpeg))
         if (raw.empty()) throw fault("image_unreadable", "Capture could not be decoded", "retry the capture")
         // The lens model only fits the calibrated resolution; everything else is checked after the sheet gates.
@@ -69,7 +70,7 @@ class ChalkScanner(private val newId: () -> String = { "scan" }) : Scanner {
 
         settingsDiff(shot.settings, calib.settings)?.let { throw settings(it) }
 
-        val seen = Segment.find(rect)   // as seen from the camera: matches rectified.png
+        val seen = Segment.find(rect, options.backlit)   // as seen from the camera: matches rectified.png
         var part = seen
         var camH = 0.0
         if (partHeightMm > 0) {

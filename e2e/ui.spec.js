@@ -193,19 +193,20 @@ test('rejected frames say why, scan page links to Setup', async ({ page }) => {
 
 test('part height is sent with the scan and remembered', async ({ page }) => {
   await open(page);
-  await page.locator('.opts summary').click();
-  const field = page.locator('#height');
+  const field = page.locator('#height');          // always visible, default 0
+  await expect(field).toBeVisible();
   await expect(field).toHaveValue('0');
   await field.fill('8.5');
+  await page.locator('.opts summary').click();
   await page.locator('#backlit').check();
   const req = page.waitForRequest(r => r.url().includes('/scan?height=8.5&backlit=1') && r.method() === 'POST');
   await page.getByRole('button', { name: 'Chalk it!' }).click();
   await req;
   await page.waitForURL(/result\.html/);
   await open(page);
-  await expect(page.locator('.opts summary')).toHaveText('Part options (8.5 mm high, backlit)');
-  await page.locator('.opts summary').click();
+  await expect(page.locator('.opts summary')).toHaveText('Part options (backlit)');
   await expect(page.locator('#height')).toHaveValue('8.5');
+  await page.locator('.opts summary').click();
   await expect(page.locator('#backlit')).toBeChecked();
 });
 

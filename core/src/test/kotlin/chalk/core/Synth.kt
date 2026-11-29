@@ -62,6 +62,10 @@ object Synth {
         val pts = MatOfPoint(*outline.map { px(it.first, it.second) }.toTypedArray())
         Imgproc.fillPoly(img, listOf(pts), Scalar(70.0, 140.0, 60.0), Imgproc.LINE_8)
         for (i in PCB_HOLES.indices) disc(img, pcbHolePx(i).first, pcbHolePx(i).second, mm(1.0))
+        // pad / silkscreen-like light specks that are not holes: irregular, 1.3 x 1.6 mm and a thin 0.6 x 3 mm line
+        val sx = mm(PCB_X0 + 14.0); val sy = mm(PCB_Y0 - 9.0)
+        Imgproc.rectangle(img, Point(sx.toDouble(), sy.toDouble()), Point((sx + mm(1.3)).toDouble(), (sy + mm(1.6)).toDouble()), Scalar(255.0, 255.0, 255.0), -1)
+        Imgproc.rectangle(img, Point(mm(PCB_X0 + 10.0).toDouble(), mm(PCB_Y0 - 5.0).toDouble()), Point(mm(PCB_X0 + 10.6).toDouble(), mm(PCB_Y0 - 2.0).toDouble()), Scalar(255.0, 255.0, 255.0), -1)
     }
 
     /** Camera image with the flat [src] warped by a perspective; [seed] varies the pose. */

@@ -37,8 +37,14 @@
   <section class="block" aria-labelledby="tab-h">
     <h3 id="tab-h">Tablet screen</h3>
     <div class="row"><span>Pattern</span><span class="num" id="tab-sum" x-text="$store.s.layout ? 'on screen · ' + $store.s.layout.canvasPx[0] + ' x ' + $store.s.layout.canvasPx[1] + ' px' : 'not shown'"></span></div>
+    <div class="row" x-show="$store.s.layout" x-cloak><span>Pixel pitch</span><span class="num" id="tab-scale" x-text="$store.s.layout && $store.s.layout.mmPerPx ? $store.s.layout.mmPerPx.toFixed(5) + ' mm/px · ' + $store.s.layout.scaleSource : 'not calibrated'"></span></div>
     <p class="dim hint">Open Chalk in the tablet's browser, then this link: the tablet shows four markers on its exact pixel grid.</p>
-    <a href="tablet.html" id="tab-link" role="button" class="btn">Open the tablet pattern</a>
+    <div class="tools">
+      <a href="tablet.html" id="tab-link" role="button" class="btn">Open the tablet pattern</a>
+      <button class="btn" id="scale-card" x-show="$store.s.layout" x-cloak @click="calibScale()" :aria-disabled="scaleBusy ? 'true' : 'false'" x-text="scaleBusy ? 'Measuring...' : 'Calibrate scale with a card'">Calibrate scale with a card</button>
+    </div>
+    <p class="dim hint" x-show="$store.s.layout" x-cloak>Lay a bank card flat in the middle of the lit area, square to the screen, hands away. Three shots are measured between its straight edges.</p>
+    <div class="alert" :class="scaleResult.ok ? 'ok' : 'warn'" role="alert" x-show="scaleResult.text" x-cloak><b id="scale-result" x-text="scaleResult.text"></b></div>
   </section>
   <details :open="$store.s.attention">
     <summary x-text="$store.s.attention ? 'Device & server' : 'Device & server (all fine)'">Device &amp; server</summary>

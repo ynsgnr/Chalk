@@ -114,6 +114,64 @@ class ScannerTest {
         assertTrue(plain is ScanOutcome.Failed || (String((plain as ScanOutcome.Ok).files.getValue("measurements.json")).contains("\"holes\":[]")), "plain mode must not report the PCB")
     }
 
+    /** Markers shown on a tablet screen (S9 FE page: 1440 x 2304 px at 0.1019 mm/px) instead of the printed A4 sheet. */
+    @Test fun markersOnATabletScreen() {
+        val cell = 51.0; val side = 6 * cell; val m = cell; val w = 1440.0; val h = 2304.0
+        fun c(x: Double, y: Double) = listOf(x to y, x + side to y, x + side to y + side, x to y + side)
+        val layout = Layout.screen("tablet", 1440 to 2304, mapOf(44 to c(m, m), 45 to c(w - m - side, m), 46 to c(w - m - side, h - m - side), 47 to c(m, h - m - side)), 0.1019)
+        assertEquals(146.7, layout.widthMm, 0.05)
+        val jpeg = Synth.jpeg(Synth.photo(Synth.tabletScreen(layout), scale = 0.6))
+        val r = scanner.scan(Shot(jpeg, Synth.settings, 0), Synth.calib, ScanOptions(backlit = true, layout = layout))
+        assertIs<ScanOutcome.Ok>(r, (r as? ScanOutcome.Failed)?.fault?.message)
+        val j = String(r.files.getValue("measurements.json"))
+        assertTrue(r.residualMm < 0.2, "residual ${r.residualMm}")
+        fun num(k: String) = Regex("\"$k\":([0-9.]+)").find(j)!!.groupValues[1].toDouble()
+        // the drawn polygon is ~0.5 px per side bigger than nominal (fillPoly includes its boundary); the holes below are the strict check
+        assertTrue(abs(num("widthMm") - 29.0) < 0.25 && abs(num("heightMm") - 18.85) < 0.25, "outline ${num("widthMm")} x ${num("heightMm")}")
+        val holes = Regex("\\{\"cxMm\":([0-9.]+),\"cyMm\":([0-9.]+),\"dMm\":([0-9.]+)\\}").findAll(j)
+            .map { Triple(it.groupValues[1].toDouble(), it.groupValues[2].toDouble(), it.groupValues[3].toDouble()) }.sortedBy { it.first }.toList()
+        assertEquals(2, holes.size, j)
+        for ((i, hole) in holes.withIndex()) {
+            val (ox, oy) = Synth.pcbHoleMm(i, Synth.TAB_OX, Synth.TAB_OY)
+            assertTrue(abs(hole.third - 2.0) < 0.1 && abs(hole.first - ox) < 0.06 && abs(hole.second - oy) < 0.06, "hole $i ${hole.first},${hole.second} d=${hole.third} want $ox,$oy")
+        }
+        // the same photo read with the A4 layout cannot find its markers
+        val a4 = scanner.scan(Shot(jpeg, Synth.settings, 0), Synth.calib, ScanOptions(backlit = true))
+        assertTrue(a4 is ScanOutcome.Failed)
+    }
+
+    private fun tabletLayout(mmPerPx: Double): Layout {
+        val cell = 51.0; val side = 6 * cell; val m = cell; val w = 1440.0; val h = 2304.0
+        fun c(x: Double, y: Double) = listOf(x to y, x + side to y, x + side to y + side, x to y + side)
+        return Layout.screen("tablet", 1440 to 2304, mapOf(44 to c(m, m), 45 to c(w - m - side, m), 46 to c(w - m - side, h - m - side), 47 to c(m, h - m - side)), mmPerPx)
+    }
+
+    /** A card on the screen, turned 3 degrees: measured between its straight edges (corners are rounded), giving the pixel pitch. */
+    @Test fun cardOnTheScreenGivesThePixelPitch() {
+        val trueLayout = tabletLayout(0.1019)
+        val jpeg = Synth.jpeg(Synth.photo(Synth.tabletScreen(trueLayout, card = true, cardAngleDeg = 3.0), scale = 0.6))
+        val r = scanner.measureCard(Shot(jpeg, Synth.settings, 0), Synth.calib, tabletLayout(0.1))   // nominal 0.1 mm/px: 1 rectified px = 1 screen px
+        assertIs<CardOutcome.Ok>(r, (r as? CardOutcome.Failed)?.fault?.message)
+        assertTrue(abs(r.lengthPx - 85.60 / 0.1019) < 2.0 && abs(r.widthPx - 53.98 / 0.1019) < 2.0, "card ${r.lengthPx} x ${r.widthPx} px")
+        val fit = ScaleFit.fromCard(r.lengthPx, r.widthPx)!!
+        assertTrue(abs(fit.mmPerPx / 0.1019 - 1) < 0.005, "mm per px ${fit.mmPerPx}")
+    }
+
+    @Test fun scaleFitMatchesTheRealCardMeasurement() {
+        // measured on the real S9 FE with a bank card: 838.6 x 528.3 px between the straight edges
+        val fit = ScaleFit.fromCard(838.6, 528.3)!!
+        assertEquals(0.1019, fit.mmPerPx, 0.0003)
+        assertTrue(fit.edgeBiasMm < 0 && fit.edgeBiasMm > -0.15, "dark edges read small: ${fit.edgeBiasMm}")
+        assertNull(ScaleFit.fromCard(900.0, 528.3))   // not a card shape
+    }
+
+    @Test fun noCardOnTheScreenIsReported() {
+        val jpeg = Synth.jpeg(Synth.photo(Synth.tabletScreen(tabletLayout(0.1019)).also { }, scale = 0.6))
+        val r = scanner.measureCard(Shot(jpeg, Synth.settings, 0), Synth.calib, tabletLayout(0.1))
+        // the PCB is on the screen here, which is far smaller than a card
+        assertEquals("card_missing", (r as CardOutcome.Failed).fault.code)
+    }
+
     @Test fun rectangleAndHoles() {
         val r = ok(good)
         assertTrue(r.residualMm < 0.3, "residual ${r.residualMm}")

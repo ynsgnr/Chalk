@@ -44,13 +44,13 @@ object Segment {
     private const val MIN_FREE_HOLE_MM2 = 8.0  // holes that are not round (slots, cut-outs) must be at least this big: smaller ones are silkscreen, pads, specks
 
     /** Finds the largest part on the rectified sheet, ignoring marker areas and the check-bar strip. Throws FaultException. */
-    fun find(rect: Mat, backlit: Boolean = false): Part = Scope().use { s ->
+    fun find(rect: Mat, backlit: Boolean = false, layout: Layout = Layout.A4): Part = Scope().use { s ->
         val gray = s(Mat())
         Imgproc.cvtColor(rect, gray, Imgproc.COLOR_BGR2GRAY)
         Imgproc.GaussianBlur(gray, gray, Size(5.0, 5.0), 0.0)
-        val base = s(roiMask(gray.size()))
+        val base = s(roiMask(gray.size(), layout))
         val roi = if (backlit) screenRoi(s, gray, base) else base
-        val (diff, sigma) = backgroundDiff(s, gray, roi)
+        val (diff, sigma) = backgroundDiff(s, gray, roi, layout)
         val masked = s(Mat())
         Core.bitwise_and(diff, roi, masked)   // 255-mask AND keeps the value; outside the ROI it is 0
         val thr = threshold(masked, maxOf(MIN_THRESHOLD, 6 * sigma)) ?: throw missing()
@@ -163,8 +163,8 @@ object Segment {
      * |gray - paper surface| as 8-bit, plus the noise sigma of the paper. The paper surface is a robust quadratic
      * fit (lamp falloff and vignetting make the sheet darker toward its edges) on a 1 px/mm copy.
      */
-    private fun backgroundDiff(s: Scope, gray: Mat, roi: Mat): Pair<Mat, Double> {
-        val w = Sheet.W_MM.toInt(); val h = Sheet.H_MM.toInt()
+    private fun backgroundDiff(s: Scope, gray: Mat, roi: Mat, layout: Layout): Pair<Mat, Double> {
+        val w = layout.widthMm.toInt(); val h = layout.heightMm.toInt()
         val small = s(Mat()); val roiS = s(Mat())
         Imgproc.resize(gray, small, Size(w.toDouble(), h.toDouble()), 0.0, 0.0, Imgproc.INTER_AREA)
         Imgproc.resize(roi, roiS, Size(w.toDouble(), h.toDouble()), 0.0, 0.0, Imgproc.INTER_NEAREST)
@@ -247,13 +247,15 @@ object Segment {
         return maxOf(floor, EDGE_FRACTION * p95)
     }
 
-    private fun roiMask(size: Size): Mat {
+    internal fun roiMask(size: Size, layout: Layout): Mat {
         val m = Mat.zeros(size, CvType.CV_8UC1)
         fun mm(v: Double) = (v * Sheet.PPM).toInt()
-        Imgproc.rectangle(m, Rect(mm(3.0), mm(3.0), mm(Sheet.W_MM - 6), mm(275.0)), Scalar(255.0), -1)
-        for (id in Sheet.names.keys) {
-            val c = Sheet.corners(id)
-            Imgproc.rectangle(m, Rect(mm(c[0].first - 3), mm(c[0].second - 3), mm(Sheet.MARKER_MM + 6), mm(Sheet.MARKER_MM + 6)), Scalar(0.0), -1)
+        val (x0, y0, x1, y1) = layout.roi
+        Imgproc.rectangle(m, Rect(mm(x0), mm(y0), mm(x1 - x0), mm(y1 - y0)), Scalar(255.0), -1)
+        for (id in layout.markers.keys) {   // the marker squares and a 3 mm margin around them are not part of the working area
+            val c = layout.corners(id)
+            val ax = c.minOf { it.first } - 3; val ay = c.minOf { it.second } - 3
+            Imgproc.rectangle(m, Rect(mm(ax), mm(ay), mm(c.maxOf { it.first } + 3 - ax), mm(c.maxOf { it.second } + 3 - ay)), Scalar(0.0), -1)
         }
         return m
     }

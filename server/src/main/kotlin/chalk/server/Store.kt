@@ -13,6 +13,7 @@ class Store(private val dir: File) {
     private val frames = File(dir, "calib_frames").apply { mkdirs() }
     private val calibFile = File(dir, "calib.json")
     private val layoutFile = File(dir, "layout.json")
+    private val scaleFile = File(dir, "scale.json")
 
     private val idFile = File(dir, "last_id")
     private var lastId = maxOf(scans.list()?.mapNotNull { it.toIntOrNull() }?.maxOrNull() ?: 0, idFile.takeIf { it.isFile }?.readText()?.trim()?.toIntOrNull() ?: 0)
@@ -79,6 +80,10 @@ class Store(private val dir: File) {
     fun layout(): JsonObject? = readJson(layoutFile)
     fun saveLayout(j: JsonObject) = atomicWrite(layoutFile, j.toString().toByteArray())
     fun deleteLayout() { layoutFile.delete() }
+
+    /** Screen pixel pitch in mm (from a card or typed in), or null. */
+    fun scale(): JsonObject? = readJson(scaleFile)
+    fun saveScale(j: JsonObject) = atomicWrite(scaleFile, j.toString().toByteArray())
 
     fun calibAgeS(): Long = (System.currentTimeMillis() - calibFile.lastModified()) / 1000
 

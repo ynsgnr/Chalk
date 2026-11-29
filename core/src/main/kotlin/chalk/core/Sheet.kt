@@ -29,6 +29,27 @@ object Sheet {
     }
 }
 
+/**
+ * Where the four markers (44 top-left, 45 top-right, 46 bottom-right, 47 bottom-left) are, in mm from the top-left of the
+ * sheet or screen, plus the usable area [roi] = x0, y0, x1, y1 in mm. Rectified images are 10 px/mm of [widthMm] x [heightMm].
+ */
+class Layout(val name: String, val widthMm: Double, val heightMm: Double, val markers: Map<Int, List<Pair<Double, Double>>>, val roi: List<Double>) {
+    fun corners(id: Int) = markers.getValue(id)
+
+    companion object {
+        val NAMES = mapOf(44 to "top-left", 45 to "top-right", 46 to "bottom-right", 47 to "bottom-left")
+
+        /** The printed A4 marker sheet (ref/marker_sheet_params.json); the bottom strip holds the 100 mm check bar. */
+        val A4 = Layout("A4", Sheet.W_MM, Sheet.H_MM, NAMES.keys.associateWith { Sheet.corners(it) }, listOf(3.0, 3.0, Sheet.W_MM - 3, 278.0))
+
+        /** Markers drawn on a screen: [markersPx] are corner pixels (TL, TR, BR, BL), [mmPerPx] the panel's pixel pitch. */
+        fun screen(name: String, canvasPx: Pair<Int, Int>, markersPx: Map<Int, List<Pair<Double, Double>>>, mmPerPx: Double): Layout {
+            val w = canvasPx.first * mmPerPx; val h = canvasPx.second * mmPerPx
+            return Layout(name, w, h, markersPx.mapValues { (_, c) -> c.map { (x, y) -> x * mmPerPx to y * mmPerPx } }, listOf(3.0, 3.0, w - 3, h - 3))
+        }
+    }
+}
+
 /** Thrown inside the core for a gate failure; the scanner/server turns it into a Fault. */
 open class FaultException(val fault: Fault) : Exception(fault.message)
 

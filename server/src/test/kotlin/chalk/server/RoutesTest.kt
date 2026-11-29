@@ -1,5 +1,7 @@
 package chalk.server
 
+import chalk.core.CardOutcome
+import chalk.core.Fault
 import kotlinx.serialization.json.*
 import java.net.ServerSocket
 import java.net.URI
@@ -96,6 +98,42 @@ class RoutesTest {
         assertEquals(1000, st["canvasPx"]!!.jsonArray[0].jsonPrimitive.int)
         assertEquals(204, call("DELETE", "/layout").statusCode())
         assertEquals(404, call("GET", "/layout").statusCode())
+    }
+
+    @Test fun tabletLayoutScanNeedsThePatternAndTheScale() {
+        calibrate()
+        val a = call("POST", "/scan?layout=tablet"); assertEquals(422, a.statusCode())
+        assertEquals("layout_missing", json(a).jsonObject["code"]!!.jsonPrimitive.content)
+        assertEquals(204, call("POST", "/layout", layoutJson()).statusCode())
+        val b = call("POST", "/scan?layout=tablet"); assertEquals(422, b.statusCode())
+        assertEquals("scale_missing", json(b).jsonObject["code"]!!.jsonPrimitive.content)
+        assertEquals(400, call("PUT", "/layout/scale", """{"mmPerPx":5}""").statusCode())
+        assertEquals(204, call("PUT", "/layout/scale", """{"mmPerPx":0.1019}""").statusCode())
+        val st = json(call("GET", "/status")).jsonObject["layout"]!!.jsonObject
+        assertEquals(0.1019, st["mmPerPx"]!!.jsonPrimitive.double)
+        val ok = call("POST", "/scan?layout=tablet"); assertEquals(200, ok.statusCode())
+        assertEquals("tablet", scanner.lastLayout); assertTrue(scanner.lastBacklit)
+        val id = json(ok).jsonObject["id"]!!.jsonPrimitive.content
+        assertEquals("tablet", json(call("GET", "/scans/$id/meta.json")).jsonObject["layout"]!!.jsonPrimitive.content)
+        call("POST", "/scan"); assertEquals("A4", scanner.lastLayout)
+    }
+
+    @Test fun cardGivesTheScreenScale() {
+        calibrate()
+        assertEquals("layout_missing", json(call("POST", "/layout/scale/card")).jsonObject["code"]!!.jsonPrimitive.content)
+        call("POST", "/layout", layoutJson())
+        val ok = call("POST", "/layout/scale/card"); assertEquals(200, ok.statusCode())
+        val mm = json(ok).jsonObject["mmPerPx"]!!.jsonPrimitive.double
+        assertEquals(0.1019, mm, 0.0004)
+        val st = json(call("GET", "/status")).jsonObject["layout"]!!.jsonObject
+        assertEquals(mm, st["mmPerPx"]!!.jsonPrimitive.double); assertEquals("card", st["scaleSource"]!!.jsonPrimitive.content)
+        scanner.card = CardOutcome.Failed(Fault("card_not_clear", "The card's edges are not clear", "keep hands off"))
+        val bad = call("POST", "/layout/scale/card"); assertEquals(422, bad.statusCode())
+        assertEquals("card_not_clear", json(bad).jsonObject["code"]!!.jsonPrimitive.content)
+        scanner.card = CardOutcome.Ok(900.0, 529.0)
+        assertEquals("not_a_card", json(call("POST", "/layout/scale/card")).jsonObject["code"]!!.jsonPrimitive.content)
+        assertEquals(mm, st["mmPerPx"]!!.jsonPrimitive.double)   // a failed attempt did not overwrite the stored scale
+        assertEquals(mm, json(call("GET", "/status")).jsonObject["layout"]!!.jsonObject["mmPerPx"]!!.jsonPrimitive.double)
     }
 
     @Test fun calibrationThenOkChip() {

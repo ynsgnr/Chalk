@@ -58,20 +58,46 @@ object Synth {
     const val PCB_Y0 = 157.4
     val PCB_HOLES = listOf(7.2 to 11.9, 19.7 to 16.6)
     /** Pixel (index) centre of hole [i] in the sheet render. */
-    fun pcbHolePx(i: Int) = mm(PCB_X0 + PCB_HOLES[i].first) to mm(PCB_Y0 - PCB_HOLES[i].second)
+    fun pcbHolePx(i: Int, ox: Double = PCB_X0, oy: Double = PCB_Y0) = mm(ox + PCB_HOLES[i].first) to mm(oy - PCB_HOLES[i].second)
     /** The same centre in sheet mm (pixel-edge convention: a drawn pixel i spans i..i+1). */
-    fun pcbHoleMm(i: Int) = (pcbHolePx(i).first + 0.5) / S to (pcbHolePx(i).second + 0.5) / S
-    private fun pcb(img: Mat) {
+    fun pcbHoleMm(i: Int, ox: Double = PCB_X0, oy: Double = PCB_Y0) = (pcbHolePx(i, ox, oy).first + 0.5) / S to (pcbHolePx(i, ox, oy).second + 0.5) / S
+    private fun pcb(img: Mat, ox: Double = PCB_X0, oy: Double = PCB_Y0) {
         val outline = listOf(4.6 to 0.0, 25.4 to 0.0, 25.4 to 6.85, 29.0 to 6.85, 29.0 to 17.9, 25.2 to 17.9, 25.2 to 18.85,
             1.1 to 18.85, 0.0 to 17.7, 0.0 to 6.85)
-        fun px(x: Double, y: Double) = Point(mm(PCB_X0 + x).toDouble(), mm(PCB_Y0 - y).toDouble())
+        fun px(x: Double, y: Double) = Point(mm(ox + x).toDouble(), mm(oy - y).toDouble())
         val pts = MatOfPoint(*outline.map { px(it.first, it.second) }.toTypedArray())
         Imgproc.fillPoly(img, listOf(pts), Scalar(70.0, 140.0, 60.0), Imgproc.LINE_8)
-        for (i in PCB_HOLES.indices) disc(img, pcbHolePx(i).first, pcbHolePx(i).second, mm(1.0))
+        for (i in PCB_HOLES.indices) disc(img, pcbHolePx(i, ox, oy).first, pcbHolePx(i, ox, oy).second, mm(1.0))
         // pad / silkscreen-like light specks that are not holes: irregular, 1.3 x 1.6 mm and a thin 0.6 x 3 mm line
-        val sx = mm(PCB_X0 + 14.0); val sy = mm(PCB_Y0 - 9.0)
+        val sx = mm(ox + 14.0); val sy = mm(oy - 9.0)
         Imgproc.rectangle(img, Point(sx.toDouble(), sy.toDouble()), Point((sx + mm(1.3)).toDouble(), (sy + mm(1.6)).toDouble()), Scalar(255.0, 255.0, 255.0), -1)
-        Imgproc.rectangle(img, Point(mm(PCB_X0 + 10.0).toDouble(), mm(PCB_Y0 - 5.0).toDouble()), Point(mm(PCB_X0 + 10.6).toDouble(), mm(PCB_Y0 - 2.0).toDouble()), Scalar(255.0, 255.0, 255.0), -1)
+        Imgproc.rectangle(img, Point(mm(ox + 10.0).toDouble(), mm(oy - 5.0).toDouble()), Point(mm(ox + 10.6).toDouble(), mm(oy - 2.0).toDouble()), Scalar(255.0, 255.0, 255.0), -1)
+    }
+
+    /** What the tablet page shows: a white screen with the layout's four markers and a dark PCB on it (backlit), at S px/mm. */
+    const val TAB_OX = 59.0
+    const val TAB_OY = 127.0
+    fun tabletScreen(layout: Layout, card: Boolean = false, cardAngleDeg: Double = 0.0): Mat {
+        val img = Mat(mm(layout.heightMm), mm(layout.widthMm), CvType.CV_8UC3, Scalar(255.0, 255.0, 255.0))
+        val dict = Objdetect.getPredefinedDictionary(Objdetect.DICT_4X4_50)
+        for (id in layout.markers.keys) {
+            val c = layout.corners(id); val side = mm(c[1].first - c[0].first)
+            val m = Mat(); dict.generateImageMarker(id, side, m, 1); Imgproc.cvtColor(m, m, Imgproc.COLOR_GRAY2BGR)
+            m.copyTo(img.submat(mm(c[0].second), mm(c[0].second) + m.rows(), mm(c[0].first), mm(c[0].first) + m.cols()))
+        }
+        if (card) {
+            // ISO ID-1 card, 85.60 x 53.98 mm with 3.18 mm corner radius, dark, at the centre, turned by cardAngleDeg
+            val cx = layout.widthMm / 2; val cy = layout.heightMm / 2; val hw = 85.60 / 2; val hh = 53.98 / 2; val r = 3.18
+            val a = Math.toRadians(cardAngleDeg)
+            val pts = ArrayList<Point>()
+            for ((ccx, ccy, a0) in listOf(Triple(hw - r, -hh + r, -90.0), Triple(hw - r, hh - r, 0.0), Triple(-hw + r, hh - r, 90.0), Triple(-hw + r, -hh + r, 180.0)))
+                for (i in 0..16) {
+                    val t = Math.toRadians(a0 + i * 90.0 / 16); val x = ccx + r * Math.cos(t); val y = ccy + r * Math.sin(t)
+                    pts.add(Point((cx + x * Math.cos(a) - y * Math.sin(a)) * S, (cy + x * Math.sin(a) + y * Math.cos(a)) * S))
+                }
+            Imgproc.fillPoly(img, listOf(MatOfPoint(*pts.toTypedArray())), Scalar(30.0, 30.0, 30.0), Imgproc.LINE_8)
+        } else pcb(img, TAB_OX, TAB_OY)
+        return img
     }
 
     /** Pinhole camera [d] mm above the sheet, slightly tilted and off-centre; uses [calib]'s intrinsics. Sheet frame: x right, y down, z into the table. */

@@ -28,49 +28,24 @@ class ChalkScanner(private val newId: () -> String = { "scan" }) : Scanner {
         ScanOutcome.Failed(e.fault)
     }
 
+    override fun measureCard(shot: Shot, calib: Calib, layout: Layout): CardOutcome = try {
+        Scope().use { s ->
+            val rz = rectify(s, shot, calib, layout)
+            settingsDiff(shot.settings, calib.settings)?.let { throw settings(it) }
+            CardMeasure.find(rz.rect, layout)
+        }
+    } catch (e: FaultException) {
+        CardOutcome.Failed(e.fault)
+    }
+
     private fun scan(s: Scope, shot: Shot, calib: Calib, options: ScanOptions): ScanOutcome {
         val partHeightMm = options.partHeightMm
-        val raw = s(decode(shot.jpeg))
-        if (raw.empty()) throw fault("image_unreadable", "Capture could not be decoded", "retry the capture")
-        // The lens model only fits the calibrated resolution; everything else is checked after the sheet gates.
-        if (raw.cols() != calib.settings.width || raw.rows() != calib.settings.height) throw settings("Resolution")
-
-        val k = s(Mat(3, 3, CvType.CV_64F)).also { it.put(0, 0, *calib.matrix) }
-        val d = s(Mat(1, calib.distortion.size, CvType.CV_64F)).also { it.put(0, 0, *calib.distortion) }
-        val img = s(Mat())
-        Calib3d.undistort(raw, img, k, d)
-
-        val found = detectMarkers(img)
-        Sheet.names.forEach { (id, name) ->
-            if (id !in found) throw fault("marker_missing", "Marker $id ($name) not found", "move the sheet or the light")
-        }
-
-        val ids = Sheet.names.keys.sorted()
-        val src = ids.flatMap { found.getValue(it) }
-        val dst = ids.flatMap { id -> Sheet.corners(id).map { Point(it.first * Sheet.PPM, it.second * Sheet.PPM) } }
-        val srcM = s(MatOfPoint2f(*src.toTypedArray()))
-        val dstM = s(MatOfPoint2f(*dst.toTypedArray()))
-        val h = s(Calib3d.findHomography(srcM, dstM, 0))
-        if (h.empty()) throw fault("marker_missing", "Markers do not form a valid sheet", "move the sheet or the light")
-        val rect = s(Mat())
-        Imgproc.warpPerspective(
-            img, rect, h, Size(Sheet.W_MM * Sheet.PPM, Sheet.H_MM * Sheet.PPM),
-            Imgproc.INTER_LINEAR, Core.BORDER_CONSTANT, Scalar(255.0, 255.0, 255.0),
-        )
-
-        val proj = s(MatOfPoint2f())
-        Core.perspectiveTransform(srcM, proj, h)
-        val pp = proj.toArray()
-        val residual = pp.indices.maxOf { Math.hypot(pp[it].x - dst[it].x, pp[it].y - dst[it].y) / Sheet.PPM }
-        if (residual > MAX_RESIDUAL_MM) {
-            var shown = f(residual, 2)
-            if (shown == f(MAX_RESIDUAL_MM, 2)) shown = f(residual, 3)
-            throw fault("residual_high", "Residual $shown mm > ${f(MAX_RESIDUAL_MM, 2)} limit", "flatten the sheet, check the light")
-        }
-
+        val layout = options.layout
+        val rz = rectify(s, shot, calib, layout)
+        val rect = rz.rect; val k = rz.k; val srcM = rz.srcM; val dst = rz.dst; val residual = rz.residual
         settingsDiff(shot.settings, calib.settings)?.let { throw settings(it) }
 
-        val seen = Segment.find(rect, options.backlit)   // as seen from the camera: matches rectified.png
+        val seen = Segment.find(rect, options.backlit, layout)   // as seen from the camera: matches rectified.png
         var part = seen
         var camH = 0.0
         if (partHeightMm > 0) {
@@ -88,6 +63,51 @@ class ChalkScanner(private val newId: () -> String = { "scan" }) : Scanner {
             "rectified.png" to encodePng(rect),
         )
         return ScanOutcome.Ok(files, residual)
+    }
+
+    /** The undistorted, marker-rectified image (10 px/mm of the layout) with its gates: resolution, markers, residual. */
+    private class Rectified(val rect: Mat, val k: Mat, val srcM: MatOfPoint2f, val dst: List<Point>, val residual: Double)
+
+    private fun rectify(s: Scope, shot: Shot, calib: Calib, layout: Layout): Rectified {
+        val raw = s(decode(shot.jpeg))
+        if (raw.empty()) throw fault("image_unreadable", "Capture could not be decoded", "retry the capture")
+        // The lens model only fits the calibrated resolution; everything else is checked after the sheet gates.
+        if (raw.cols() != calib.settings.width || raw.rows() != calib.settings.height) throw settings("Resolution")
+
+        val k = s(Mat(3, 3, CvType.CV_64F)).also { it.put(0, 0, *calib.matrix) }
+        val d = s(Mat(1, calib.distortion.size, CvType.CV_64F)).also { it.put(0, 0, *calib.distortion) }
+        val img = s(Mat())
+        Calib3d.undistort(raw, img, k, d)
+
+        val found = detectMarkers(img)
+        layout.markers.keys.sorted().forEach { id ->
+            val name = Layout.NAMES.getValue(id)
+            if (id !in found) throw fault("marker_missing", "Marker $id ($name) not found", "move the sheet or the light")
+        }
+
+        val ids = layout.markers.keys.sorted()
+        val src = ids.flatMap { found.getValue(it) }
+        val dst = ids.flatMap { id -> layout.corners(id).map { Point(it.first * Sheet.PPM, it.second * Sheet.PPM) } }
+        val srcM = s(MatOfPoint2f(*src.toTypedArray()))
+        val dstM = s(MatOfPoint2f(*dst.toTypedArray()))
+        val h = s(Calib3d.findHomography(srcM, dstM, 0))
+        if (h.empty()) throw fault("marker_missing", "Markers do not form a valid sheet", "move the sheet or the light")
+        val rect = s(Mat())
+        Imgproc.warpPerspective(
+            img, rect, h, Size(Math.round(layout.widthMm * Sheet.PPM).toDouble(), Math.round(layout.heightMm * Sheet.PPM).toDouble()),
+            Imgproc.INTER_LINEAR, Core.BORDER_CONSTANT, Scalar(255.0, 255.0, 255.0),
+        )
+
+        val proj = s(MatOfPoint2f())
+        Core.perspectiveTransform(srcM, proj, h)
+        val pp = proj.toArray()
+        val residual = pp.indices.maxOf { Math.hypot(pp[it].x - dst[it].x, pp[it].y - dst[it].y) / Sheet.PPM }
+        if (residual > MAX_RESIDUAL_MM) {
+            var shown = f(residual, 2)
+            if (shown == f(MAX_RESIDUAL_MM, 2)) shown = f(residual, 3)
+            throw fault("residual_high", "Residual $shown mm > ${f(MAX_RESIDUAL_MM, 2)} limit", "flatten the sheet, check the light")
+        }
+        return Rectified(rect, k, srcM, dst, residual)
     }
 
     /**

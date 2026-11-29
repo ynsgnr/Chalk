@@ -23,7 +23,8 @@ sealed interface ScanOutcome {
 
 /** Implemented by the vision core; the server only sees this. */
 interface Scanner {
-    fun scan(shot: Shot, calib: Calib): ScanOutcome
+    /** [partHeightMm]: how far the part's plane is above the marker sheet (a part on a tablet, a thick part): results are rescaled to that plane. */
+    fun scan(shot: Shot, calib: Calib, partHeightMm: Double = 0.0): ScanOutcome
     /** Cheap check for the live preview: which of the 4 sheet markers (44-47) are visible. */
     fun markersSeen(jpeg: ByteArray): Set<Int>
 }

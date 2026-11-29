@@ -68,6 +68,55 @@ object Synth {
         Imgproc.rectangle(img, Point(mm(PCB_X0 + 10.0).toDouble(), mm(PCB_Y0 - 5.0).toDouble()), Point(mm(PCB_X0 + 10.6).toDouble(), mm(PCB_Y0 - 2.0).toDouble()), Scalar(255.0, 255.0, 255.0), -1)
     }
 
+    /** Pinhole camera [d] mm above the sheet, slightly tilted and off-centre; uses [calib]'s intrinsics. Sheet frame: x right, y down, z into the table. */
+    class Pinhole(val d: Double, tiltDeg: Double = 2.0) {
+        private val a = Math.toRadians(tiltDeg)
+        private val r = arrayOf(doubleArrayOf(1.0, 0.0, 0.0), doubleArrayOf(0.0, Math.cos(a), -Math.sin(a)), doubleArrayOf(0.0, Math.sin(a), Math.cos(a)))
+        val c = doubleArrayOf(105.0 + 4.0, 148.5 + 7.0, -d)                      // camera centre
+        private val t = DoubleArray(3) { i -> -(0..2).sumOf { j -> r[i][j] * c[j] } }
+        val nadirX get() = c[0]
+        val nadirY get() = c[1]
+        /** Sheet render pixel (S px/mm) -> image pixel. */
+        fun homography(): Mat {
+            val k = Synth.calib.matrix
+            val m = Array(3) { i -> doubleArrayOf(r[i][0], r[i][1], t[i]) }
+            val kr = Array(3) { i -> DoubleArray(3) { j -> (0..2).sumOf { q -> k[i * 3 + q] * m[q][j] } } }
+            val h = Mat(3, 3, CvType.CV_64F)
+            h.put(0, 0, *DoubleArray(9) { idx -> kr[idx / 3][idx % 3] * (if (idx % 3 == 2) 1.0 else 1.0 / S) })
+            return h
+        }
+    }
+
+    /** Marker sheet plus the PCB at height [h] above the sheet, drawn where the camera sees it (magnified about the nadir). */
+    fun raisedPcbSheet(cam: Pinhole, h: Double): Mat {
+        val img = sheet(part = PartKind.NONE)
+        val k = cam.d / (cam.d - h)
+        fun app(x: Double, y: Double) = (cam.nadirX + (PCB_X0 + x - cam.nadirX) * k) to (cam.nadirY + (PCB_Y0 - y - cam.nadirY) * k)
+        val outline = listOf(4.6 to 0.0, 25.4 to 0.0, 25.4 to 6.85, 29.0 to 6.85, 29.0 to 17.9, 25.2 to 17.9, 25.2 to 18.85, 1.1 to 18.85, 0.0 to 17.7, 0.0 to 6.85)
+        val pts = MatOfPoint(*outline.map { app(it.first, it.second).let { a -> Point(Math.round(a.first * S).toDouble(), Math.round(a.second * S).toDouble()) } }.toTypedArray())
+        Imgproc.fillPoly(img, listOf(pts), Scalar(70.0, 140.0, 60.0), Imgproc.LINE_8)
+        for ((hx, hy) in PCB_HOLES) {
+            val a = app(hx, hy); disc(img, Math.round(a.first * S - 0.5).toInt(), Math.round(a.second * S - 0.5).toInt(), Math.round(1.0 * k * S).toInt())
+        }
+        return img
+    }
+
+    /** True (height-h plane) centre and diameter of raised hole [i] as drawn by [raisedPcbSheet]. */
+    fun raisedHoleTruth(cam: Pinhole, h: Double, i: Int): Triple<Double, Double, Double> {
+        val k = cam.d / (cam.d - h)
+        val ax = PCB_X0 + PCB_HOLES[i].first; val ay = PCB_Y0 - PCB_HOLES[i].second
+        val px = Math.round((cam.nadirX + (ax - cam.nadirX) * k) * S - 0.5).toInt() + 0.5
+        val py = Math.round((cam.nadirY + (ay - cam.nadirY) * k) * S - 0.5).toInt() + 0.5
+        val rPx = Math.round(1.0 * k * S).toInt()
+        return Triple(cam.nadirX + (px / S - cam.nadirX) / k, cam.nadirY + (py / S - cam.nadirY) / k, 2.0 * rPx / S / k)
+    }
+
+    fun pinholePhoto(sheet: Mat, cam: Pinhole): Mat {
+        val out = Mat()
+        Imgproc.warpPerspective(sheet, out, cam.homography(), Size(W.toDouble(), H.toDouble()), Imgproc.INTER_AREA, Core.BORDER_CONSTANT, Scalar(120.0, 120.0, 120.0))
+        return out
+    }
+
     /** Camera image with the flat [src] warped by a perspective; [seed] varies the pose. */
     fun photo(src: Mat, seed: Int = 0, scale: Double = 1.0, rot180: Boolean = false): Mat {
         val w = src.cols().toDouble(); val h = src.rows().toDouble()

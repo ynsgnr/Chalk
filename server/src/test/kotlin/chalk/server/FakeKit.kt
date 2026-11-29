@@ -42,7 +42,10 @@ class FakeScanner : Scanner {
     val seenCalls = java.util.concurrent.atomic.AtomicInteger()
     override fun markersSeen(jpeg: ByteArray): Set<Int> { seenCalls.incrementAndGet(); return setOf(44, 45, 46, 47) - missing }
 
-    override fun scan(shot: Shot, calib: Calib): ScanOutcome {
+    @Volatile var lastHeight = -1.0
+
+    override fun scan(shot: Shot, calib: Calib, partHeightMm: Double): ScanOutcome {
+        lastHeight = partHeightMm
         val png = bytes(image(420, 594) { color = Color.GRAY; drawRect(100, 200, 220, 130) }, "png")
         val svg = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 210 297" width="210mm" height="297mm">
 <rect x="55" y="100" width="100" height="60" rx="4"/><circle cx="72" cy="130" r="4"/><circle cx="138" cy="130" r="4"/></svg>"""

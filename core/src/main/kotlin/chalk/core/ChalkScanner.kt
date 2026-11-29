@@ -5,7 +5,10 @@ import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.core.MatOfPoint
+import org.opencv.core.MatOfDouble
 import org.opencv.core.MatOfPoint2f
+import org.opencv.core.MatOfPoint3f
+import org.opencv.core.Point3
 import org.opencv.core.Point
 import org.opencv.core.Scalar
 import org.opencv.core.Size
@@ -19,13 +22,13 @@ class ChalkScanner(private val newId: () -> String = { "scan" }) : Scanner {
         if (img.empty()) emptySet() else detectMarkers(img).keys.filter { it in Sheet.names }.toSet()
     }
 
-    override fun scan(shot: Shot, calib: Calib): ScanOutcome = try {
-        Scope().use { scan(it, shot, calib) }
+    override fun scan(shot: Shot, calib: Calib, partHeightMm: Double): ScanOutcome = try {
+        Scope().use { scan(it, shot, calib, partHeightMm) }
     } catch (e: FaultException) {
         ScanOutcome.Failed(e.fault)
     }
 
-    private fun scan(s: Scope, shot: Shot, calib: Calib): ScanOutcome {
+    private fun scan(s: Scope, shot: Shot, calib: Calib, partHeightMm: Double): ScanOutcome {
         val raw = s(decode(shot.jpeg))
         if (raw.empty()) throw fault("image_unreadable", "Capture could not be decoded", "retry the capture")
         // The lens model only fits the calibrated resolution; everything else is checked after the sheet gates.
@@ -66,16 +69,42 @@ class ChalkScanner(private val newId: () -> String = { "scan" }) : Scanner {
 
         settingsDiff(shot.settings, calib.settings)?.let { throw settings(it) }
 
-        val part = Segment.find(rect)
+        val seen = Segment.find(rect)   // as seen from the camera: matches rectified.png
+        var part = seen
+        var camH = 0.0
+        if (partHeightMm > 0) {
+            val cam = cameraAbove(s, k, srcM, dst)
+            camH = cam.third
+            if (partHeightMm >= 0.9 * camH) throw fault("part_height_invalid", "Part height ${f(partHeightMm, 1)} mm is not below the camera (${f(camH, 0)} mm up)", "check the part height setting")
+            part = seen.scaledAbout(cam.first, cam.second, (camH - partHeightMm) / camH)
+        }
         val id = newId()
         val files = mapOf(
             "shape.dxf" to Export.dxf(part),
             "shape.svg" to Export.svg(part),
-            "measurements.json" to Export.measurements(id, part, residual),
-            "overlay.png" to encodePng(overlay(s, rect, part)),
+            "measurements.json" to Export.measurements(id, part, residual, partHeightMm, camH),
+            "overlay.png" to encodePng(overlay(s, rect, seen)),
             "rectified.png" to encodePng(rect),
         )
         return ScanOutcome.Ok(files, residual)
+    }
+
+    /**
+     * Camera position over the sheet in mm: (x, y of the point straight below it, height above the sheet), from the marker
+     * corners ([dstPx] = their sheet position in rectified px) and the undistorted image points [img]. A point at height h is
+     * seen where the ray to it meets the sheet, which is the true point magnified about this nadir by H / (H - h).
+     */
+    private fun cameraAbove(s: Scope, k: Mat, img: MatOfPoint2f, dstPx: List<Point>): Triple<Double, Double, Double> {
+        val obj = s(MatOfPoint3f(*dstPx.map { Point3(it.x / Sheet.PPM, it.y / Sheet.PPM, 0.0) }.toTypedArray()))
+        val rvec = s(Mat()); val tvec = s(Mat())
+        if (!Calib3d.solvePnP(obj, img, k, s(MatOfDouble()), rvec, tvec))
+            throw fault("marker_missing", "Markers do not form a valid sheet", "move the sheet or the light")
+        val rm = s(Mat()); Calib3d.Rodrigues(rvec, rm)
+        val r = DoubleArray(9).also { rm.get(0, 0, it) }
+        val t = DoubleArray(3).also { tvec.get(0, 0, it) }
+        // camera centre in the sheet frame: C = -R^T t
+        val c = DoubleArray(3) { j -> -(0..2).sumOf { i -> r[i * 3 + j] * t[i] } }
+        return Triple(c[0], c[1], kotlin.math.abs(c[2]))
     }
 
     private fun fault(code: String, msg: String, action: String) = FaultException(Fault(code, msg, action))

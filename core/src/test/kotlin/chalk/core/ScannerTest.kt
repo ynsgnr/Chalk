@@ -172,6 +172,23 @@ class ScannerTest {
         assertEquals("card_missing", (r as CardOutcome.Failed).fault.code)
     }
 
+    /** An M5 washer (10 mm outside, 5.3 mm hole, about 56 mm2 of metal) on a lit screen: small parts must be found, with the hole. */
+    @Test fun smallRoundPartOnATablet() {
+        val layout = tabletLayout(0.1019)
+        val screen = Synth.tabletScreen(layout, part = false)
+        val cx = Synth.mm(layout.widthMm / 2).toDouble(); val cy = Synth.mm(layout.heightMm / 2).toDouble()
+        org.opencv.imgproc.Imgproc.circle(screen, org.opencv.core.Point(cx, cy), Synth.mm(5.0), org.opencv.core.Scalar(40.0, 40.0, 40.0), -1, org.opencv.imgproc.Imgproc.LINE_8)
+        Synth.disc(screen, cx.toInt(), cy.toInt(), Synth.mm(2.65))
+        val r = scanner.scan(Shot(Synth.jpeg(Synth.photo(screen, scale = 0.6)), Synth.settings, 0), Synth.calib, ScanOptions(backlit = true, layout = layout))
+        assertIs<ScanOutcome.Ok>(r, (r as? ScanOutcome.Failed)?.fault?.message)
+        val j = String(r.files.getValue("measurements.json"))
+        fun num(k: String) = Regex("\"$k\":([0-9.]+)").find(j)!!.groupValues[1].toDouble()
+        assertTrue(abs(num("widthMm") - 10.0) < 0.15 && abs(num("heightMm") - 10.0) < 0.15, "outer ${num("widthMm")} x ${num("heightMm")}")
+        val hole = Regex("\"dMm\":([0-9.]+)").findAll(j).map { it.groupValues[1].toDouble() }.toList()
+        assertEquals(1, hole.size, j)
+        assertTrue(abs(hole[0] - 2 * Synth.mm(2.65) / 12.0) < 0.08, "hole ${hole[0]}")   // drawn with an integer pixel radius: 31 px = 5.17 mm
+    }
+
     @Test fun rectangleAndHoles() {
         val r = ok(good)
         assertTrue(r.residualMm < 0.3, "residual ${r.residualMm}")

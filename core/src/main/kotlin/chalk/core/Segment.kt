@@ -39,7 +39,7 @@ object Segment {
     private const val EDGE_FRACTION = 0.5 // threshold = this fraction of the part contrast (95th percentile), at least MIN_THRESHOLD
     private const val CIRCLE_RMS_MM = 0.06   // a contour is a circle if its RMS distance from the fitted circle is at most this
     private const val CIRCLE_MAX_MM = 0.15   // and no point is farther than this (real holes: RMS 0.03, max 0.07; specks and pads: RMS 0.5 and up)
-    private const val MIN_AREA_MM2 = 100.0
+    private const val MIN_AREA_MM2 = 8.0   // smaller outlines (an M2 nut is about 14 mm2) are specks
     private const val MIN_HOLE_MM2 = 1.0       // round holes down to ~1.2 mm
     private const val MIN_FREE_HOLE_MM2 = 8.0  // holes that are not round (slots, cut-outs) must be at least this big: smaller ones are silkscreen, pads, specks
 

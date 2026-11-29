@@ -36,7 +36,7 @@ object Segment {
     private const val HALF_PX_MM = 0.5 / UP / Sheet.PPM   // boundary pixels sit this far inside the true edge
     private const val SCREEN_MARGIN_MM = 4.0 // keep this far inside the lit screen
     private const val MIN_THRESHOLD = 8.0 // gray levels above the paper surface: below this it is noise or shading
-    internal const val GAMMA = 2.2 // camera JPEGs are gamma-encoded; an edge sits where the LIGHT is half way, not the encoded value
+    internal const val GAMMA = 1.9 // effective tone curve of the Mi 6 JPEGs, fitted on an M5 washer (caliper 10.0 / 5.3): 2.2 over-corrected by about 0.05 mm per dimension; an edge sits where the LIGHT is half way, not the encoded value
 
     /** The encoded gray level where the light is half way between encoded levels [a] and [b] (an edge blurred by the optics). */
     internal fun linearMid(a: Double, b: Double): Double =

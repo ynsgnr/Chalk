@@ -167,7 +167,7 @@ object Synth {
 
     /** A camera blurs and samples LIGHT, then encodes it: sheet renders are treated as linear light and gamma-encoded like a JPEG. */
     private fun encode(linear: Mat): Mat {
-        val lut = Mat(1, 256, CvType.CV_8U).also { m -> m.put(0, 0, ByteArray(256) { (255.0 * Math.pow(it / 255.0, 1 / 2.2) + 0.5).toInt().toByte() }) }
+        val lut = Mat(1, 256, CvType.CV_8U).also { m -> m.put(0, 0, ByteArray(256) { (255.0 * Math.pow(it / 255.0, 1 / Segment.GAMMA) + 0.5).toInt().toByte() }) }
         val out = Mat(); Core.LUT(linear, lut, out); lut.release()
         return out
     }

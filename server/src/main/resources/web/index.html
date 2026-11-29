@@ -15,7 +15,7 @@
 <main>
   <div class="bar"><span class="chip" :class="$store.s.chip" role="status"><span aria-hidden="true" x-text="$store.s.icon"></span><span x-text="$store.s.label">Connecting...</span></span></div>
   <div class="alerts">
-    <template x-for="f in $store.s.faults" :key="f.code"><div class="alert" :class="f.severity" role="alert"><b x-text="f.message + ': ' + f.action"></b><small x-text="'since ' + hhmm(f.sinceMs)"></small></div></template>
+    <template x-for="f in $store.s.faults" :key="f.code"><div class="alert" :class="f.severity" role="alert"><b x-text="f.message + ': ' + f.action"></b><small x-text="'since ' + hhmm(f.sinceMs)"></small><a x-show="/calib|settings/.test(f.code)" href="setup.html">Open Setup</a></div></template>
     <template x-if="err && !$store.s.faults.some(f => f.message === err.message)"><div class="alert warn" role="alert"><b x-text="err.message + ': ' + err.action"></b></div></template>
   </div>
   <div class="vf" :class="{ big }" @click="big = !big" title="Tap to enlarge">

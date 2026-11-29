@@ -7,7 +7,7 @@ import java.nio.file.Files
 /**
  * Runs the server on the PC with fakes. CHALK_PORT (8080), CHALK_TOKEN (demo), CHALK_CALIBRATED (1).
  * Test-only knob server on localhost:PORT+1: /knob?marker=46 (missing marker), /knob?residual=0.41,
- * /knob?focus=3.0 (changed focus), /knob?reset=1, /knob?uncalibrate=1.
+ * /knob?focus=3.0 (changed focus), /knob?reset=1, /knob?uncalibrate=1, /knob?calrms=0.9, /knob?corners=10.
  */
 fun main() {
     val port = System.getenv("CHALK_PORT")?.toInt() ?: 8080
@@ -15,7 +15,8 @@ fun main() {
     val dir = Files.createTempDirectory("chalk-demo").toFile()
     val camera = FakeCamera(); val scanner = FakeScanner()
     if (System.getenv("CHALK_CALIBRATED") != "0") Store(dir).saveCalib(FakeCalibrator().solve(List(20) { ByteArray(0) }, camera.settings))
-    startServer(camera, scanner, FAKE_PROBE, dir, token, port, FakeCalibrator())
+    val calibrator = FakeCalibrator()
+    startServer(camera, scanner, FAKE_PROBE, dir, token, port, calibrator)
 
     HttpServer.create(InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), port + 1), 0).apply {
         createContext("/knob") { ex ->
@@ -23,9 +24,11 @@ fun main() {
             q["marker"]?.let { scanner.missing = setOf(it.toInt()) }
             q["residual"]?.let { scanner.residualMm = it.toDouble() }
             q["focus"]?.let { camera.settings = FAKE_SETTINGS.copy(focusDiopters = it.toFloat()) }
+            q["calrms"]?.let { calibrator.rms = it.toDouble() }
+            q["corners"]?.let { calibrator.corners = it.toInt() }
             q["uncalibrate"]?.let { java.io.File(dir, "calib.json").delete() }
             if (q["reset"] != null) {
-                scanner.missing = emptySet(); scanner.residualMm = 0.12; camera.settings = FAKE_SETTINGS
+                scanner.missing = emptySet(); scanner.residualMm = 0.12; calibrator.rms = 0.35; calibrator.corners = 40; camera.settings = FAKE_SETTINGS
                 Store(dir).saveCalib(FakeCalibrator().solve(List(20) { ByteArray(0) }, FAKE_SETTINGS))
                 // a good scan clears the remembered residual fault
                 (java.net.URL("http://localhost:$port/scan?token=$token").openConnection() as java.net.HttpURLConnection).apply { requestMethod = "POST"; responseCode }

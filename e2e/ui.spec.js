@@ -86,10 +86,15 @@ test('empty history, then scan -> result with downloads, then history row', asyn
 test('setup is collapsed when fine, open on fault', async ({ page }) => {
   await open(page, '/setup.html');
   await expect(chip(page)).toHaveClass(/ok/);
-  await expect(page.locator('details')).toHaveJSProperty('open', false);
+  const device = page.locator('details', { hasText: 'Device & server' }), cal = page.locator('section details');
+  await expect(device).toHaveJSProperty('open', false);
+  await expect(cal).toHaveJSProperty('open', false);
+  await expect(page.locator('#cal-sum')).toContainText('ok · 0.350 px');
   await knob('focus=3.5');
-  await expect(page.locator('details')).toHaveJSProperty('open', true, { timeout: 5000 });
-  await expect(page.getByRole('button', { name: /Calibrate \(\d+\/20 frames\)/ })).toBeVisible();
+  await expect(device).toHaveJSProperty('open', true, { timeout: 5000 });
+  await expect(cal).toHaveJSProperty('open', true);
+  await expect(page.locator('#cal-sum')).toHaveText('stale: camera settings changed, recalibrate');
+  await expect(page.getByRole('button', { name: 'Start frames' })).toBeVisible();
 });
 
 for (const p of ['/', '/result.html', '/history.html', '/setup.html']) {
@@ -148,4 +153,40 @@ test('preview shows the whole 4:3 frame with an A4 guide, tap enlarges', async (
   const full = await page.locator('.vf').boundingBox();
   expect(full.width).toBeGreaterThanOrEqual(359);
   expect(full.height).toBeGreaterThanOrEqual(700);
+});
+
+test('calibration panel: frames, progress, solve result and failure text', async ({ page }) => {
+  await knob('uncalibrate=1');
+  await open(page, '/setup.html?step=60');
+  await expect(page.locator('#cal-sum')).toHaveText('missing');
+  await expect(page.locator('#board')).toContainText('40 board corners: board seen');
+  await expect(page.locator('#solve')).toHaveAttribute('aria-disabled', 'true');
+  await page.locator('#calib').click();
+  await expect(page.locator('#frames')).toContainText(/(2\d|30) of 30/);
+  await page.locator('#calib').click(); // Stop
+  await expect(page.locator('#solve')).toHaveAttribute('aria-disabled', 'false');
+  await knob('calrms=0.9');
+  await page.locator('#solve').click();
+  await expect(page.locator('#result')).toContainText(/Calibration error 0\.90 px > 0\.7 limit: retake frames/);
+  await page.locator('#discard').click();
+  await expect(page.locator('#frames')).toContainText('0 of 30');
+  await knob('calrms=0.35');
+  await page.locator('#calib').click();
+  await expect(page.locator('#frames')).toContainText(/(2\d|30) of 30/);
+  await page.locator('#calib').click();
+  await page.locator('#solve').click();
+  await expect(page.locator('#result')).toContainText(/✓ Calibrated: 0\.350 px from \d+ frames/);
+  await expect(page.locator('#cal-sum')).toContainText('ok · 0.350 px');
+});
+
+test('rejected frames say why, scan page links to Setup', async ({ page }) => {
+  await knob('uncalibrate=1'); await knob('corners=10');
+  await open(page, '/setup.html?step=60');
+  await page.locator('#calib').click();
+  await expect(page.locator('#last')).toContainText('Rejected (10 corners): only 10 corners seen, need 20: show more of the board');
+  await expect(page.locator('#board')).toContainText('10 board corners: show more of the board (need 20 or more)');
+  await page.locator('#calib').click();
+  await open(page, '/');
+  await expect(page.getByRole('alert').first()).toContainText('Not calibrated');
+  await expect(page.getByRole('link', { name: 'Open Setup' })).toHaveAttribute('href', 'setup.html');
 });

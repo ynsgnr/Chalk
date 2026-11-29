@@ -26,3 +26,4 @@ Scan files: DXF in mm, origin top-left of sheet, LWPOLYLINE/CIRCLE/ARC. `measure
 - Extra fault codes: `part_missing` ("No part found on the sheet" / "place the part inside the markers"), `part_touches_border` ("Part touches the edge of the usable area" / "move the part inside the markers"), `camera_unavailable` ("Camera not responding" / "check the phone: reopen the Chalk app"), `calib_unavailable`.
 - Residual faults clear after 30 s and do not block the button; marker, settings and calibration faults do.
 - Arcs: outline arcs are not emitted yet (polylines + CIRCLE for round holes).
+- Calibration UI support: `DELETE /calib/frames` (204) discards collected frames; `/status` `calibration` has `pending` (frames waiting for a solve) and `cameraId`; `GET /status?board=1` makes the server count ChArUco corners on the preview for the next 5 s (`boardCorners`), also done automatically while there is no valid calibration.

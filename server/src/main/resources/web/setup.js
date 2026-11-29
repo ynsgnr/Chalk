@@ -1,19 +1,46 @@
 document.addEventListener('alpine:init', () => {
   Alpine.data('setup', () => ({
-    n: 0, busy: false, msg: '',
-    async init() { await this.$store.s.ready; this.n = this.$store.s.cal.frames || 0; },
+    n: 0, goal: 30, rejected: 0, last: '', running: false, solving: false, result: {}, msg: '',
+    step: Number(new URLSearchParams(location.search).get('step')) || 3000,
+    get s() { return this.$store.s; },
+    get boardOk() { return this.s.board >= 20; },
+    get boardText() { return this.s.board + ' board corners' + (this.boardOk ? ': board seen' : ': show more of the board (need 20 or more)'); },
+    get summary() {
+      const c = this.s.cal || {};
+      if (c.state === 'ok') return 'ok · ' + (c.rms ?? 0).toFixed(3) + ' px · ' + c.frames + ' frames · ' + Math.round((c.ageS || 0) / 60) + ' min ago';
+      return c.state === 'stale' ? 'stale: camera settings changed, recalibrate' : 'missing';
+    },
+    async init() {
+      await this.s.ready; this.s.wantBoard = true;
+      this.n = this.s.cal.pending || 0;
+      addEventListener('pagehide', () => { this.running = false; });
+    },
+    async start() { this.running = true; this.result = {}; while (this.running) { await this.frame(); await new Promise(r => setTimeout(r, this.step)); } },
+    stop() { this.running = false; },
     async frame() {
-      if (this.busy) return;
-      this.busy = true;
-      const j = await (await fetch('/calib/frame', { method: 'POST' })).json();
-      this.n = j.total ?? this.n;
-      this.msg = j.accepted ? '' : (j.reason || j.message + ': ' + j.action);
-      this.busy = false;
+      try {
+        const r = await fetch('/calib/frame', { method: 'POST' }), j = await r.json();
+        if (!r.ok) { this.last = j.message + ': ' + j.action; if (r.status !== 409) this.running = false; return; }
+        this.n = j.total;
+        if (j.accepted) this.last = 'Frame ' + j.total + ' taken (' + j.corners + ' corners): move the board';
+        else { this.rejected++; this.last = 'Rejected (' + j.corners + ' corners): ' + j.reason; }
+      } catch (e) { this.last = 'No answer from the phone: check the Wi-Fi'; this.running = false; }
     },
     async solve() {
-      const r = await fetch('/calib/solve', { method: 'POST' }), j = await r.json();
-      this.msg = r.ok ? '' : j.message + ': ' + j.action;
-      await this.$store.s.refresh(true);
+      if (this.n < 20 || this.solving) return;
+      this.running = false; this.solving = true; this.result = {};
+      try {
+        const r = await fetch('/calib/solve', { method: 'POST' }), j = await r.json();
+        if (r.ok) { this.result = { ok: true, text: '✓ Calibrated: ' + j.rms.toFixed(3) + ' px from ' + j.frames + ' frames' }; this.n = 0; this.rejected = 0; this.last = ''; }
+        else this.result = { ok: false, text: '■ ' + j.message + ': ' + j.action };
+      } catch (e) { this.result = { ok: false, text: '■ No answer from the phone: check the Wi-Fi' }; }
+      this.solving = false;
+      await this.s.refresh(true);
+    },
+    async discard() {
+      this.running = false;
+      await fetch('/calib/frames', { method: 'DELETE' });
+      this.n = 0; this.rejected = 0; this.last = ''; this.result = {};
     },
   }));
 });

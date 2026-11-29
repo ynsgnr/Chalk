@@ -15,10 +15,25 @@
     <template x-for="f in $store.s.faults" :key="f.code"><div class="alert" :class="f.severity" role="alert"><b x-text="f.message + ': ' + f.action"></b><small x-text="'since ' + hhmm(f.sinceMs)"></small></div></template>
     <template x-if="msg"><div class="alert caution" role="alert"><b x-text="msg"></b></div></template>
   </div>
-  <div class="block" x-show="$store.s.cal.state && $store.s.cal.state !== 'ok'" x-cloak>
-    <button class="btn" id="calib" @click="frame()" :aria-disabled="busy ? 'true' : 'false'" x-text="'Calibrate (' + n + '/20 frames)'">Calibrate (0/20 frames)</button>
-    <button class="btn" id="solve" x-show="n >= 20" @click="solve()">Solve</button>
-  </div>
+  <section class="block" aria-labelledby="cal-h">
+    <h3 id="cal-h">Calibration</h3>
+    <div class="row"><span>Now</span><span class="num" id="cal-sum" x-text="summary"></span></div>
+    <details :open="$store.s.cal.state !== 'ok' || running || n > 0">
+      <summary x-text="$store.s.cal.state === 'ok' ? 'Recalibrate' : 'Calibrate the lens'">Calibrate the lens</summary>
+      <div class="vf small"><img src="preview.mjpg" alt="Live preview of the camera, uncropped"></div>
+      <p class="num" id="board" role="status"><span aria-hidden="true" x-text="boardOk ? '✓' : '▲'"></span> <span x-text="boardText"></span></p>
+      <div class="row"><span>Frames</span><span class="num" id="frames" x-text="n + ' of ' + goal + ' (min 20) · ' + rejected + ' rejected'"></span></div>
+      <progress :value="n" :max="goal" aria-label="Calibration frames"></progress>
+      <p class="num dim" id="last" x-text="last"></p>
+      <div class="tools">
+        <button class="btn" id="calib" @click="running ? stop() : start()" :aria-disabled="solving ? 'true' : 'false'" x-text="running ? 'Stop' : (n ? 'Continue' : 'Start frames')">Start frames</button>
+        <button class="btn" id="solve" @click="solve()" :aria-disabled="(n < 20 || solving) ? 'true' : 'false'" x-text="solving ? 'Solving...' : 'Solve'">Solve</button>
+        <button class="btn" id="discard" x-show="n > 0" @click="discard()">Discard frames</button>
+      </div>
+      <p class="dim">Hold the whole board flat in view. Every few seconds: tilt it up to 40°, slide it toward the edges, rotate it. Solving takes 1 to 2 minutes.</p>
+    </details>
+    <div class="alert" :class="result.ok ? 'ok' : 'warn'" role="alert" x-show="result.text" x-cloak><b id="result" x-text="result.text"></b></div>
+  </section>
   <details :open="$store.s.attention">
     <summary x-text="$store.s.attention ? 'Device & server' : 'Device & server (all fine)'">Device &amp; server</summary>
     <div class="block">

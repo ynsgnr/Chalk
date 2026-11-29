@@ -4,7 +4,7 @@ const hhmm = ms => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute
 
 document.addEventListener('alpine:init', () => {
   Alpine.store('s', {
-    loaded: false, offline: false, chip: '', faults: [], cal: {}, device: {}, seen: [], board: 0, layout: null, wantBoard: false, last: null, scans: [], note: '', ok: 0, tick: 0,
+    loaded: false, offline: false, chip: '', faults: [], cal: {}, device: {}, seen: [], board: 0, layout: null, tablet: null, wantBoard: false, last: null, scans: [], note: '', ok: 0, tick: 0,
     get icon() { return { ok: '✓', caution: '▲', warn: '■' }[this.chip] || '' },
     get label() {
       if (this.offline) return 'No answer from the phone';
@@ -26,7 +26,7 @@ document.addEventListener('alpine:init', () => {
         if (!r.ok) throw new Error(r.status);
         const j = await r.json();
         const changed = force || !this.loaded || j.lastScan?.id !== this.last?.id;
-        Object.assign(this, { chip: j.chip, faults: j.faults, cal: j.calibration, device: j.device, seen: j.markersSeen, board: j.boardCorners || 0, layout: j.layout, last: j.lastScan, offline: false, loaded: true });
+        Object.assign(this, { chip: j.chip, faults: j.faults, cal: j.calibration, device: j.device, seen: j.markersSeen, board: j.boardCorners || 0, layout: j.layout, tablet: j.tablet, last: j.lastScan, offline: false, loaded: true });
         this.ok = j.chip === 'ok' ? this.ok + 1 : 0;
         this.tick++;
         if (changed) this.scans = await (await fetch('/scans')).json();

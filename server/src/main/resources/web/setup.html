@@ -37,11 +37,13 @@
   <section class="block" aria-labelledby="tab-h">
     <h3 id="tab-h">Tablet screen</h3>
     <div class="row"><span>Pattern</span><span class="num" id="tab-sum" x-text="$store.s.layout ? 'on screen · ' + $store.s.layout.canvasPx[0] + ' x ' + $store.s.layout.canvasPx[1] + ' px' : 'not shown'"></span></div>
+    <div class="row"><span>Tablet page</span><span class="num" id="tab-conn" x-text="$store.s.tablet && $store.s.tablet.connected ? 'connected · showing ' + $store.s.tablet.mode : 'not open'"></span></div>
     <div class="row" x-show="$store.s.layout" x-cloak><span>Pixel pitch</span><span class="num" id="tab-scale" x-text="$store.s.layout && $store.s.layout.mmPerPx ? $store.s.layout.mmPerPx.toFixed(5) + ' mm/px · ' + $store.s.layout.scaleSource : 'not calibrated'"></span></div>
-    <p class="dim hint">Open Chalk in the tablet's browser, then a link: the tablet shows four markers, or the lens calibration board, on its exact pixel grid. For calibration, tilt the tablet a little between frames.</p>
+    <p class="dim hint">Open Chalk in the tablet's browser and press "Open the tablet pattern" there once (then Start, fullscreen). After that the buttons here switch what the tablet shows: four markers, or the lens calibration board (tilt the tablet a little between frames).</p>
     <div class="tools">
       <a href="tablet.html" id="tab-link" role="button" class="btn">Open the tablet pattern</a>
-      <a href="tablet.html?board=1" id="board-link" role="button" class="btn">Show the calibration board</a>
+      <button class="btn" id="show-markers" x-show="$store.s.tablet && $store.s.tablet.connected" x-cloak @click="tabletMode('markers')">Show markers on the tablet</button>
+      <button class="btn" id="show-board" x-show="$store.s.tablet && $store.s.tablet.connected" x-cloak @click="tabletMode('board')">Show the calibration board</button>
       <button class="btn" id="scale-card" x-show="$store.s.layout" x-cloak @click="calibScale()" :aria-disabled="scaleBusy ? 'true' : 'false'" x-text="scaleBusy ? 'Measuring...' : 'Calibrate scale with a card'">Calibrate scale with a card</button>
     </div>
     <p class="dim hint" x-show="$store.s.layout" x-cloak>Lay a bank card flat in the middle of the lit area, square to the screen, hands away. Three shots are measured between its straight edges.</p>

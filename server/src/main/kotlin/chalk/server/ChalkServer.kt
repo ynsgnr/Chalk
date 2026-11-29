@@ -64,6 +64,8 @@ private class ChalkApp(
     private var seenCache: Set<Int>? = null
     @Volatile private var boardCorners = 0
     @Volatile private var wantBoardUntil = 0L
+    @Volatile private var tabletMode = "markers"   // what the tablet page should show: "markers" or "board"
+    @Volatile private var tabletSeenMs = 0L        // last time the tablet page asked
     @Volatile private var residualFault: Pair<Fault, Long>? = null
 
     private class Status(val fault: Fault, val severity: String, val blocks: Boolean)
@@ -118,6 +120,8 @@ private class ChalkApp(
                 }
             }
         }
+        get("/tablet/mode") { tabletSeenMs = System.currentTimeMillis(); json(buildJsonObject { put("mode", tabletMode) }) }
+        put("/tablet/mode") { setTabletMode() }
         get("/layout") { store.layout()?.let { json(it) } ?: notFound() }
         post("/layout") { saveLayout() }
         put("/layout/scale") { saveScale() }
@@ -236,6 +240,7 @@ private class ChalkApp(
             put("boardCorners", boardCorners)
             put("markersSeen", JsonArray((seen ?: emptySet()).sorted().map { JsonPrimitive(it) }))
             put("settingsLocked", calib != null && calib.settings == camera.settings)
+            put("tablet", buildJsonObject { put("mode", tabletMode); put("connected", System.currentTimeMillis() - tabletSeenMs < 5000) })
             put("layout", store.layout()?.let { l -> buildJsonObject { put("name", l["name"]!!); put("canvasPx", l["canvasPx"]!!); put("mmPerPx", store.scale()?.get("mmPerPx") ?: JsonNull); put("scaleSource", store.scale()?.get("source") ?: JsonNull) } } ?: JsonNull)
             put("lastScan", last?.let { buildJsonObject { put("id", it.first); put("timeMs", it.second) } } ?: JsonNull)
             put("device", buildJsonObject { put("batteryPct", d.batteryPct); put("tempC", d.tempC); put("url", d.url) })
@@ -293,6 +298,13 @@ private class ChalkApp(
             id.toInt() to pts.jsonArray.map { p -> p.jsonArray[0].jsonPrimitive.double to p.jsonArray[1].jsonPrimitive.double }
         }
         return Layout.screen("tablet", c[0] to c[1], m, mm)
+    }
+
+    private suspend fun RoutingContext.setTabletMode() {
+        val m = try { Json.parseToJsonElement(call.receiveText()).jsonObject["mode"]?.jsonPrimitive?.contentOrNull } catch (e: Exception) { null }
+        if (m != "markers" && m != "board") return fail(HttpStatusCode.BadRequest, Fault("bad_mode", "Mode must be markers or board", "choose one of them"))
+        tabletMode = m
+        call.respond(HttpStatusCode.NoContent)
     }
 
     private suspend fun RoutingContext.saveScale() {

@@ -7,7 +7,7 @@ import org.opencv.objdetect.CharucoBoard
 import org.opencv.objdetect.Objdetect
 
 /** Synthetic photos: marker sheet + 100x60 mm part with two 8 mm holes, or a ChArUco board, under a known perspective. */
-enum class PartKind { PLAIN, NONE, EDGE, ASYM, PCB }
+enum class PartKind { PLAIN, NONE, EDGE, ASYM, PCB, BACKLIT_PCB }
 
 object Synth {
     const val W = 3000
@@ -26,7 +26,8 @@ object Synth {
     fun disc(img: Mat, cx: Int, cy: Int, r: Int) = Imgproc.circle(img, Point(cx.toDouble(), cy.toDouble()), r, Scalar(255.0, 255.0, 255.0), -1, Imgproc.LINE_8)
 
     fun sheet(skipMarker: Int? = null, shift46Mm: Double = 0.0, part: PartKind = PartKind.PLAIN): Mat {
-        val img = Mat(mm(297.0), mm(210.0), CvType.CV_8UC3, Scalar(255.0, 255.0, 255.0))
+        val paper = if (part == PartKind.BACKLIT_PCB) 150.0 else 255.0   // dim paper around a lit screen
+        val img = Mat(mm(297.0), mm(210.0), CvType.CV_8UC3, Scalar(paper, paper, paper))
         val dict = Objdetect.getPredefinedDictionary(Objdetect.DICT_4X4_50)
         for (id in 44..47) {
             if (id == skipMarker) continue
@@ -37,7 +38,12 @@ object Synth {
             val dx = if (id == 46) shift46Mm else 0.0
             m.copyTo(img.submat(mm(c.second + dx), mm(c.second + dx) + m.rows(), mm(c.first + dx), mm(c.first + dx) + m.cols()))
         }
-        if (part == PartKind.PCB) pcb(img)
+        if (part == PartKind.BACKLIT_PCB) {
+            // tablet lying on the sheet: dark bezel 5 mm wide around a 144 x 216 mm lit screen, the PCB on the glass
+            Imgproc.rectangle(img, Point(mm(28.0).toDouble(), mm(35.0).toDouble()), Point(mm(182.0).toDouble(), mm(262.0).toDouble()), Scalar(30.0, 30.0, 30.0), -1)
+            Imgproc.rectangle(img, Point(mm(33.0).toDouble(), mm(40.0).toDouble()), Point(mm(177.0).toDouble(), mm(257.0).toDouble()), Scalar(255.0, 255.0, 255.0), -1)
+            pcb(img)
+        } else if (part == PartKind.PCB) pcb(img)
         else if (part != PartKind.NONE) {
             val x0 = if (part == PartKind.EDGE) 0.0 else 55.0
             Imgproc.rectangle(img, Point(mm(x0).toDouble(), mm(100.0).toDouble()), Point(mm(155.0).toDouble() - 1, mm(160.0).toDouble() - 1), Scalar(40.0, 40.0, 40.0), -1)

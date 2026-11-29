@@ -250,14 +250,15 @@ private class ChalkApp(
             CORNERS.keys.firstOrNull { it !in seen }?.let { return gate(markerFault(it), false) }
             // Height of the part's plane above the marker sheet (e.g. a part on a tablet): results are rescaled to it.
             val height = call.request.queryParameters["height"]?.toDoubleOrNull()?.takeIf { it in 0.0..100.0 } ?: 0.0
-            when (val r = scanner.scan(shot, calib, height)) {
+            val backlit = call.request.queryParameters["backlit"]?.let { it == "1" || it == "true" } ?: false
+            when (val r = scanner.scan(shot, calib, ScanOptions(height, backlit))) {
                 is ScanOutcome.Failed -> gate(r.fault, r.fault.code.startsWith("residual"))
                 is ScanOutcome.Ok -> if (r.residualMm > MAX_RESIDUAL_MM) {
                     gate(Fault("residual", String.format(Locale.ROOT, "Residual %.2f mm > %.2f limit", r.residualMm, MAX_RESIDUAL_MM),
                         "flatten the sheet, check the light"), true)
                 } else {
                     val id = store.nextId()
-                    store.saveScan(id, shot.jpeg, metaJson(shot) { put("id", id); put("residualMm", r.residualMm); put("partHeightMm", height) }, withScanId(r.files, id))
+                    store.saveScan(id, shot.jpeg, metaJson(shot) { put("id", id); put("residualMm", r.residualMm); put("partHeightMm", height); put("backlit", backlit) }, withScanId(r.files, id))
                     residualFault = null
                     json(buildJsonObject { put("id", id) })
                 }

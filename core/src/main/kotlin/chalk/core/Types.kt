@@ -21,10 +21,15 @@ sealed interface ScanOutcome {
     data class Failed(val fault: Fault) : ScanOutcome
 }
 
+/**
+ * [partHeightMm]: how far the part's plane is above the marker sheet (a part on a tablet, a thick part): results are rescaled to it.
+ * [backlit]: the part lies on a lit screen: the working area is the bright screen and the part is the dark shape on it.
+ */
+class ScanOptions(val partHeightMm: Double = 0.0, val backlit: Boolean = false)
+
 /** Implemented by the vision core; the server only sees this. */
 interface Scanner {
-    /** [partHeightMm]: how far the part's plane is above the marker sheet (a part on a tablet, a thick part): results are rescaled to that plane. */
-    fun scan(shot: Shot, calib: Calib, partHeightMm: Double = 0.0): ScanOutcome
+    fun scan(shot: Shot, calib: Calib, options: ScanOptions = ScanOptions()): ScanOutcome
     /** Cheap check for the live preview: which of the 4 sheet markers (44-47) are visible. */
     fun markersSeen(jpeg: ByteArray): Set<Int>
 }

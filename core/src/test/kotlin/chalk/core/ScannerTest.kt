@@ -64,7 +64,7 @@ class ScannerTest {
         val h = 8.5
         val jpeg = Synth.jpeg(Synth.pinholePhoto(Synth.raisedPcbSheet(cam, h), cam))
         fun measure(height: Double): Triple<Double, List<Triple<Double, Double, Double>>, Double> {
-            val r = scanner.scan(Shot(jpeg, Synth.settings, 0), Synth.calib, height)
+            val r = scanner.scan(Shot(jpeg, Synth.settings, 0), Synth.calib, ScanOptions(height))
             assertIs<ScanOutcome.Ok>(r, (r as? ScanOutcome.Failed)?.fault?.message)
             val m = String(r.files.getValue("measurements.json"))
             fun num(key: String) = Regex("\"$key\":([0-9.]+)").find(m)!!.groupValues[1].toDouble()
@@ -91,8 +91,27 @@ class ScannerTest {
     @Test fun partHeightBeyondTheCameraIsRejected() {
         val cam = Synth.Pinhole(d = 430.0)
         val jpeg = Synth.jpeg(Synth.pinholePhoto(Synth.raisedPcbSheet(cam, 5.0), cam))
-        val r = scanner.scan(Shot(jpeg, Synth.settings, 0), Synth.calib, 500.0)
+        val r = scanner.scan(Shot(jpeg, Synth.settings, 0), Synth.calib, ScanOptions(500.0))
         assertEquals("part_height_invalid", (r as ScanOutcome.Failed).fault.code)
+    }
+
+    /** The PCB on a lit tablet lying on the sheet: backlit mode works on the screen, plain mode would measure the tablet. */
+    @Test fun backlitPcbOnATablet() {
+        val jpeg = Synth.jpeg(Synth.photo(Synth.sheet(part = PartKind.BACKLIT_PCB), scale = 0.6))
+        val r = scanner.scan(Shot(jpeg, Synth.settings, 0), Synth.calib, ScanOptions(backlit = true))
+        assertIs<ScanOutcome.Ok>(r, (r as? ScanOutcome.Failed)?.fault?.message)
+        val m = String(r.files.getValue("measurements.json"))
+        fun num(k: String) = Regex("\"$k\":([0-9.]+)").find(m)!!.groupValues[1].toDouble()
+        assertTrue(abs(num("widthMm") - 29.0) < 0.15 && abs(num("heightMm") - 18.85) < 0.15, "outline ${num("widthMm")} x ${num("heightMm")}")
+        val holes = Regex("\\{\"cxMm\":([0-9.]+),\"cyMm\":([0-9.]+),\"dMm\":([0-9.]+)\\}").findAll(m)
+            .map { Triple(it.groupValues[1].toDouble(), it.groupValues[2].toDouble(), it.groupValues[3].toDouble()) }.sortedBy { it.first }.toList()
+        assertEquals(2, holes.size, m)
+        for ((i, h) in holes.withIndex()) {
+            val (ox, oy) = Synth.pcbHoleMm(i)
+            assertTrue(abs(h.third - 2.0) < 0.1 && abs(h.first - ox) < 0.06 && abs(h.second - oy) < 0.06, "hole $i ${h.first},${h.second} d=${h.third} want $ox,$oy")
+        }
+        val plain = scanner.scan(Shot(jpeg, Synth.settings, 0), Synth.calib)
+        assertTrue(plain is ScanOutcome.Failed || (String((plain as ScanOutcome.Ok).files.getValue("measurements.json")).contains("\"holes\":[]")), "plain mode must not report the PCB")
     }
 
     @Test fun rectangleAndHoles() {

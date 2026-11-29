@@ -34,19 +34,22 @@ class Part(val outer: Shape, val holes: List<Shape>, val widthMm: Double, val he
 object Segment {
     private const val UP = 2              // contour tracing at 2x resolution
     private const val HALF_PX_MM = 0.5 / UP / Sheet.PPM   // boundary pixels sit this far inside the true edge
+    private const val SCREEN_MARGIN_MM = 4.0 // keep this far inside the lit screen
     private const val MIN_THRESHOLD = 8.0 // gray levels above the paper surface: below this it is noise or shading
     private const val EDGE_FRACTION = 0.5 // threshold = this fraction of the part contrast (95th percentile), at least MIN_THRESHOLD
-    private const val CIRCLE_TOL_MM = 0.05
+    private const val CIRCLE_RMS_MM = 0.06   // a contour is a circle if its RMS distance from the fitted circle is at most this
+    private const val CIRCLE_MAX_MM = 0.15   // and no point is farther than this (real holes: RMS 0.03, max 0.07; specks and pads: RMS 0.5 and up)
     private const val MIN_AREA_MM2 = 100.0
     private const val MIN_HOLE_MM2 = 1.0       // round holes down to ~1.2 mm
     private const val MIN_FREE_HOLE_MM2 = 8.0  // holes that are not round (slots, cut-outs) must be at least this big: smaller ones are silkscreen, pads, specks
 
     /** Finds the largest part on the rectified sheet, ignoring marker areas and the check-bar strip. Throws FaultException. */
-    fun find(rect: Mat): Part = Scope().use { s ->
+    fun find(rect: Mat, backlit: Boolean = false): Part = Scope().use { s ->
         val gray = s(Mat())
         Imgproc.cvtColor(rect, gray, Imgproc.COLOR_BGR2GRAY)
         Imgproc.GaussianBlur(gray, gray, Size(5.0, 5.0), 0.0)
-        val roi = s(roiMask(gray.size()))
+        val base = s(roiMask(gray.size()))
+        val roi = if (backlit) screenRoi(s, gray, base) else base
         val (diff, sigma) = backgroundDiff(s, gray, roi)
         val masked = s(Mat())
         Core.bitwise_and(diff, roi, masked)   // 255-mask AND keeps the value; outside the ROI it is 0
@@ -87,6 +90,29 @@ object Segment {
         }
     }
 
+    /**
+     * Backlit part: the working area is the lit screen (the biggest bright region, Otsu on the sheet), shrunk by [SCREEN_MARGIN_MM]
+     * to stay clear of its bezel and glare. The part is then whatever is darker than the screen inside it, holes are screen again.
+     */
+    private fun screenRoi(s: Scope, gray: Mat, base: Mat): Mat {
+        val hi = s(Mat())
+        Imgproc.threshold(gray, hi, 0.0, 255.0, Imgproc.THRESH_BINARY or Imgproc.THRESH_OTSU)
+        Core.bitwise_and(hi, base, hi)
+        val cs = ArrayList<MatOfPoint>(); val hier = s(Mat())
+        Imgproc.findContours(hi, cs, hier, Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE)
+        try {
+            val big = cs.maxByOrNull { Imgproc.contourArea(it) }
+            if (big == null || Imgproc.contourArea(big) < 400 * Sheet.PPM * Sheet.PPM)
+                throw FaultException(Fault("backlight_missing", "No lit screen found under the part", "put the part on a screen at full white, inside the markers"))
+            val screen = s(Mat.zeros(gray.size(), CvType.CV_8UC1))
+            Imgproc.drawContours(screen, listOf(big), -1, Scalar(255.0), -1)
+            val k = (SCREEN_MARGIN_MM * Sheet.PPM).toInt() * 2 + 1
+            Imgproc.erode(screen, screen, s(Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(k.toDouble(), k.toDouble()))))
+            Core.bitwise_and(screen, base, screen)
+            return screen.clone()
+        } finally { cs.forEach { it.release() } }
+    }
+
     private fun missing() = FaultException(Fault("part_missing", "No part found on the sheet", "place the part inside the markers"))
 
     /** True if any contour pixel lies on or next to the unusable area (outside the ROI mask). */
@@ -110,8 +136,10 @@ object Segment {
         val dense = c.toArray().map(::mm)
         src.release(); approx.release()
         val fit = fitCircle(dense)
-        val circle = fit?.takeIf { cc -> dense.all { abs(hypot(it.first - cc.cx, it.second - cc.cy) - cc.r) <= CIRCLE_TOL_MM } }
-            ?.let { Circle(it.cx, it.cy, it.r + d) }
+        val circle = fit?.takeIf { cc ->
+            val dev = dense.map { abs(hypot(it.first - cc.cx, it.second - cc.cy) - cc.r) }
+            sqrt(dev.sumOf { it * it } / dev.size) <= CIRCLE_RMS_MM && dev.max() <= CIRCLE_MAX_MM
+        }?.let { Circle(it.cx, it.cy, it.r + d) }
         return Shape(pts, circle)
     }
 

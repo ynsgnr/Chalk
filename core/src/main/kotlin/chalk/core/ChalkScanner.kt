@@ -32,7 +32,7 @@ class ChalkScanner(private val newId: () -> String = { "scan" }) : Scanner {
         Scope().use { s ->
             val rz = rectify(s, shot, calib, layout)
             settingsDiff(shot.settings, calib.settings)?.let { throw settings(it) }
-            CardMeasure.find(rz.rect, layout)
+            CardMeasure.find(rz.gray, layout)
         }
     } catch (e: FaultException) {
         CardOutcome.Failed(e.fault)
@@ -42,10 +42,10 @@ class ChalkScanner(private val newId: () -> String = { "scan" }) : Scanner {
         val partHeightMm = options.partHeightMm
         val layout = options.layout
         val rz = rectify(s, shot, calib, layout)
-        val rect = rz.rect; val k = rz.k; val srcM = rz.srcM; val dst = rz.dst; val residual = rz.residual
+        val rect = rz.rect; val gray = rz.gray; val k = rz.k; val srcM = rz.srcM; val dst = rz.dst; val residual = rz.residual
         settingsDiff(shot.settings, calib.settings)?.let { throw settings(it) }
 
-        val seen = Segment.find(rect, options.backlit, layout)   // as seen from the camera: matches rectified.png
+        val seen = Segment.find(gray, options.backlit, layout)   // as seen from the camera: matches rectified.png
         var part = seen
         var camH = 0.0
         if (partHeightMm > 0) {
@@ -65,8 +65,24 @@ class ChalkScanner(private val newId: () -> String = { "scan" }) : Scanner {
         return ScanOutcome.Ok(files, residual)
     }
 
+    /**
+     * The rectified image as 8-bit gray for segmentation, with everything that mixes pixels (undistort, warp, the 5x5 blur) done
+     * in linear light, like the optics, and encoded afterwards: an edge then sits where the light is half way (see Segment.linearMid).
+     */
+    private fun linearGray(s: Scope, raw: Mat, k: Mat, d: Mat, h: Mat, size: Size): Mat {
+        val g8 = s(Mat()); Imgproc.cvtColor(raw, g8, Imgproc.COLOR_BGR2GRAY)
+        val lin = Mat(); g8.convertTo(lin, CvType.CV_32F, 1 / 255.0); Core.pow(lin, Segment.GAMMA, lin)
+        val und = Mat(); Calib3d.undistort(lin, und, k, d); lin.release()
+        val rect = s(Mat())
+        Imgproc.warpPerspective(und, rect, h, size, Imgproc.INTER_LINEAR, Core.BORDER_CONSTANT, Scalar(1.0)); und.release()
+        Imgproc.GaussianBlur(rect, rect, Size(5.0, 5.0), 0.0)
+        Core.pow(rect, 1 / Segment.GAMMA, rect)
+        val out = Mat(); rect.convertTo(out, CvType.CV_8U, 255.0)
+        return s(out)
+    }
+
     /** The undistorted, marker-rectified image (10 px/mm of the layout) with its gates: resolution, markers, residual. */
-    private class Rectified(val rect: Mat, val k: Mat, val srcM: MatOfPoint2f, val dst: List<Point>, val residual: Double)
+    private class Rectified(val rect: Mat, val gray: Mat, val k: Mat, val srcM: MatOfPoint2f, val dst: List<Point>, val residual: Double)
 
     private fun rectify(s: Scope, shot: Shot, calib: Calib, layout: Layout): Rectified {
         val raw = s(decode(shot.jpeg))
@@ -107,7 +123,7 @@ class ChalkScanner(private val newId: () -> String = { "scan" }) : Scanner {
             if (shown == f(MAX_RESIDUAL_MM, 2)) shown = f(residual, 3)
             throw fault("residual_high", "Residual $shown mm > ${f(MAX_RESIDUAL_MM, 2)} limit", "flatten the sheet, check the light")
         }
-        return Rectified(rect, k, srcM, dst, residual)
+        return Rectified(rect, linearGray(s, raw, k, d, h, rect.size()), k, srcM, dst, residual)
     }
 
     /**

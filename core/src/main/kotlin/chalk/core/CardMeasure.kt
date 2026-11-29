@@ -38,8 +38,9 @@ object CardMeasure {
     private const val CORNER_FRACTION = 0.25    // edge points within this fraction of the side from either end are ignored (corner radius is 3.2 mm of 54)
 
     fun find(rect: Mat, layout: Layout): CardOutcome = Scope().use { s ->
-        val gray = s(Mat()); Imgproc.cvtColor(rect, gray, Imgproc.COLOR_BGR2GRAY)
-        Imgproc.GaussianBlur(gray, gray, Size(5.0, 5.0), 0.0)
+        val gray = s(Mat())
+        if (rect.channels() == 1) rect.copyTo(gray)
+        else { Imgproc.cvtColor(rect, gray, Imgproc.COLOR_BGR2GRAY); Imgproc.GaussianBlur(gray, gray, Size(5.0, 5.0), 0.0) }
         val roi = s(Segment.roiMask(gray.size(), layout))
         val data = ByteArray(gray.total().toInt()).also { gray.get(0, 0, it) }
         val inRoi = ByteArray(data.size).also { roi.get(0, 0, it) }
@@ -48,7 +49,7 @@ object CardMeasure {
         val dark = vals.filter { it < screen / 2 }
         if (dark.size < 1000) return@use CardOutcome.Failed(Fault("card_missing", "No card found on the screen", "lay the card flat in the middle of the lit area"))
         val level = dark.average()
-        val th = (screen + level) / 2
+        val th = Segment.linearMid(screen.toDouble(), level)   // light half way, as in Segment
         val mask = s(Mat())
         Imgproc.threshold(gray, mask, th, 255.0, Imgproc.THRESH_BINARY_INV)
         Core.bitwise_and(mask, roi, mask)

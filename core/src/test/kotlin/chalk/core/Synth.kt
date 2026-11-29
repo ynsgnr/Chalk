@@ -146,7 +146,7 @@ object Synth {
     fun pinholePhoto(sheet: Mat, cam: Pinhole): Mat {
         val out = Mat()
         Imgproc.warpPerspective(sheet, out, cam.homography(), Size(W.toDouble(), H.toDouble()), Imgproc.INTER_AREA, Core.BORDER_CONSTANT, Scalar(120.0, 120.0, 120.0))
-        return encode(out)
+        return out
     }
 
     /** Camera image with the flat [src] warped by a perspective; [seed] varies the pose. */
@@ -162,13 +162,6 @@ object Synth {
         val m = Imgproc.getPerspectiveTransform(a, if (rot180) MatOfPoint2f(*b.toArray().let { arrayOf(it[2], it[3], it[0], it[1]) }) else b)
         val out = Mat()
         Imgproc.warpPerspective(src, out, m, Size(W.toDouble(), H.toDouble()), Imgproc.INTER_AREA, Core.BORDER_CONSTANT, Scalar(120.0, 120.0, 120.0))
-        return encode(out)
-    }
-
-    /** A camera blurs and samples LIGHT, then encodes it: sheet renders are treated as linear light and gamma-encoded like a JPEG. */
-    private fun encode(linear: Mat): Mat {
-        val lut = Mat(1, 256, CvType.CV_8U).also { m -> m.put(0, 0, ByteArray(256) { (255.0 * Math.pow(it / 255.0, 1 / 2.2) + 0.5).toInt().toByte() }) }
-        val out = Mat(); Core.LUT(linear, lut, out); lut.release()
         return out
     }
 

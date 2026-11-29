@@ -76,7 +76,7 @@ class ScannerTest {
         assertTrue(abs(raw.first - 29.0 * 430 / (430 - h)) < 0.12, "uncorrected width ${raw.first}: the magnification should be visible")
         val fixed = measure(h)
         // fillPoly includes its boundary pixels, so the drawn polygon is ~0.5 px (0.04 mm) bigger per side than the nominal outline
-        assertTrue(abs(fixed.first - 29.0) < 0.2 && abs(fixed.third - 18.85) < 0.2, "corrected ${fixed.first} x ${fixed.third}")
+        assertTrue(abs(fixed.first - 29.0) < 0.15 && abs(fixed.third - 18.85) < 0.15, "corrected ${fixed.first} x ${fixed.third}")
         assertEquals(2, fixed.second.size)
         for ((i, hole) in fixed.second.withIndex()) {
             val (tx, ty, td) = Synth.raisedHoleTruth(cam, h, i)

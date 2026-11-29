@@ -36,30 +36,7 @@ object Segment {
     private const val HALF_PX_MM = 0.5 / UP / Sheet.PPM   // boundary pixels sit this far inside the true edge
     private const val SCREEN_MARGIN_MM = 4.0 // keep this far inside the lit screen
     private const val MIN_THRESHOLD = 8.0 // gray levels above the paper surface: below this it is noise or shading
-    internal const val GAMMA = 2.2 // camera JPEGs are gamma-encoded; an edge sits where the LIGHT is half way, not the encoded value
-
-    /** The encoded gray level where the light is half way between encoded levels [a] and [b] (an edge blurred by the optics). */
-    internal fun linearMid(a: Double, b: Double): Double =
-        Math.pow((Math.pow(a / 255.0, GAMMA) + Math.pow(b / 255.0, GAMMA)) / 2, 1 / GAMMA) * 255.0
-
-    /** Distance from the surface [level] to the edge threshold for a part [contrast] levels away, darker or lighter than the surface. */
-    private fun edgeThreshold(level: Double, contrast: Double, dark: Boolean): Double {
-        val part = (if (dark) level - contrast else level + contrast).coerceIn(0.0, 255.0)
-        return Math.abs(level - linearMid(level, part))
-    }
-
-    /** Median gray level of the usable area (the surface the part lies on) and whether the part is darker than it. */
-    private fun surface(gray: Mat, roi: Mat, floor: Double): Pair<Double, Boolean> {
-        val data = ByteArray(gray.total().toInt()).also { gray.get(0, 0, it) }
-        val inRoi = ByteArray(data.size).also { roi.get(0, 0, it) }
-        val hist = IntArray(256); var n = 0
-        for (i in data.indices) if (inRoi[i].toInt() != 0) { hist[data[i].toInt() and 0xFF]++; n++ }
-        var acc = 0; var med = 0
-        while (med < 255 && acc + hist[med] < n / 2) { acc += hist[med]; med++ }
-        val darker = (0 until (med - floor).toInt().coerceAtLeast(0)).sumOf { hist[it] }
-        val lighter = ((med + floor).toInt() + 1..255).sumOf { hist[it] }
-        return med.toDouble() to (darker >= lighter)
-    }
+    private const val EDGE_FRACTION = 0.5 // threshold = this fraction of the part contrast (95th percentile), at least MIN_THRESHOLD
     private const val CIRCLE_RMS_MM = 0.06   // a contour is a circle if its RMS distance from the fitted circle is at most this
     private const val CIRCLE_MAX_MM = 0.15   // and no point is farther than this (real holes: RMS 0.03, max 0.07; specks and pads: RMS 0.5 and up)
     private const val MIN_AREA_MM2 = 8.0   // smaller outlines (an M2 nut is about 14 mm2) are specks
@@ -69,16 +46,14 @@ object Segment {
     /** Finds the largest part on the rectified sheet, ignoring marker areas and the check-bar strip. Throws FaultException. */
     fun find(rect: Mat, backlit: Boolean = false, layout: Layout = Layout.A4): Part = Scope().use { s ->
         val gray = s(Mat())
-        if (rect.channels() == 1) rect.copyTo(gray)   // already linear-light blurred gray from the scanner
-        else { Imgproc.cvtColor(rect, gray, Imgproc.COLOR_BGR2GRAY); Imgproc.GaussianBlur(gray, gray, Size(5.0, 5.0), 0.0) }
+        Imgproc.cvtColor(rect, gray, Imgproc.COLOR_BGR2GRAY)
+        Imgproc.GaussianBlur(gray, gray, Size(5.0, 5.0), 0.0)
         val base = s(roiMask(gray.size(), layout))
         val roi = if (backlit) screenRoi(s, gray, base) else base
         val (diff, sigma) = backgroundDiff(s, gray, roi, layout)
         val masked = s(Mat())
         Core.bitwise_and(diff, roi, masked)   // 255-mask AND keeps the value; outside the ROI it is 0
-        val floor = maxOf(MIN_THRESHOLD, 6 * sigma)
-        val (level, dark) = surface(gray, roi, floor)
-        val thr = threshold(masked, floor, level, dark) ?: throw missing()
+        val thr = threshold(masked, maxOf(MIN_THRESHOLD, 6 * sigma)) ?: throw missing()
         val big = s(Mat())
         Imgproc.resize(masked, big, Size(), UP.toDouble(), UP.toDouble(), Imgproc.INTER_CUBIC)
         val mask = s(Mat())
@@ -258,10 +233,10 @@ object Segment {
     }
 
     /**
-     * Threshold for the part mask: where the light is half way between the surface and the part (the part level is the surface
-     * minus or plus the 95th percentile of the pixels above [floor], in encoded gray), never below [floor]. Null if fewer than [MIN_AREA_MM2] of pixels are above the floor (nothing on the sheet).
+     * Threshold for the part mask: [EDGE_FRACTION] of the part contrast (95th percentile of the pixels above [floor]),
+     * never below [floor]. Null if fewer than [MIN_AREA_MM2] of pixels are above the floor (nothing on the sheet).
      */
-    private fun threshold(masked: Mat, floor: Double, level: Double, dark: Boolean): Double? {
+    private fun threshold(masked: Mat, floor: Double): Double? {
         val data = ByteArray((masked.total()).toInt()).also { masked.get(0, 0, it) }
         val hist = IntArray(256)
         var n = 0
@@ -269,7 +244,7 @@ object Segment {
         if (n < MIN_AREA_MM2 * Sheet.PPM * Sheet.PPM) return null
         var acc = 0; var p95 = 0
         for (v in 0..255) { acc += hist[v]; if (acc >= 0.95 * n) { p95 = v; break } }
-        return maxOf(floor, edgeThreshold(level, p95.toDouble(), dark))
+        return maxOf(floor, EDGE_FRACTION * p95)
     }
 
     internal fun roiMask(size: Size, layout: Layout): Mat {

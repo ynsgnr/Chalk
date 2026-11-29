@@ -16,7 +16,7 @@ document.addEventListener('alpine:init', () => {
       this.n = this.s.cal.pending || 0;
       addEventListener('pagehide', () => { this.running = false; });
     },
-    async start() { this.running = true; this.result = {}; while (this.running) { await this.frame(); await new Promise(r => setTimeout(r, this.step)); } },
+    async start() { if (this.s.tablet && this.s.tablet.connected && this.s.tablet.mode !== 'board') await this.tabletMode('board'); this.running = true; this.result = {}; while (this.running) { await this.frame(); await new Promise(r => setTimeout(r, this.step)); } },
     stop() { this.running = false; },
     async frame() {
       try {
@@ -36,6 +36,11 @@ document.addEventListener('alpine:init', () => {
         else this.result = { ok: false, text: '■ ' + j.message + ': ' + j.action };
       } catch (e) { this.result = { ok: false, text: '■ No answer from the phone: check the Wi-Fi' }; }
       this.solving = false;
+      if (this.result.ok && this.s.tablet && this.s.tablet.connected) await this.tabletMode('markers');
+      await this.s.refresh(true);
+    },
+    async tabletMode(m) {
+      await fetch('/tablet/mode', { method: 'PUT', body: JSON.stringify({ mode: m }) });
       await this.s.refresh(true);
     },
     async calibScale() {

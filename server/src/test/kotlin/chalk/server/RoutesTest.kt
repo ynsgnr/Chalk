@@ -136,6 +136,18 @@ class RoutesTest {
         assertEquals(mm, json(call("GET", "/status")).jsonObject["layout"]!!.jsonObject["mmPerPx"]!!.jsonPrimitive.double)
     }
 
+    @Test fun tabletModeIsSetByTheServerAndTheTabletIsSeen() {
+        fun tablet() = json(call("GET", "/status")).jsonObject["tablet"]!!.jsonObject
+        assertEquals(false, tablet()["connected"]!!.jsonPrimitive.boolean)
+        assertEquals("markers", json(call("GET", "/tablet/mode")).jsonObject["mode"]!!.jsonPrimitive.content)   // the tablet page asks
+        assertEquals(true, tablet()["connected"]!!.jsonPrimitive.boolean)
+        assertEquals(400, call("PUT", "/tablet/mode", """{"mode":"nope"}""").statusCode())
+        assertEquals(204, call("PUT", "/tablet/mode", """{"mode":"board"}""").statusCode())
+        assertEquals("board", json(call("GET", "/tablet/mode")).jsonObject["mode"]!!.jsonPrimitive.content)
+        assertEquals("board", tablet()["mode"]!!.jsonPrimitive.content)
+        assertEquals(204, call("PUT", "/tablet/mode", """{"mode":"markers"}""").statusCode())
+    }
+
     @Test fun calibrationThenOkChip() {
         calibrate()
         val s = json(call("GET", "/status")).jsonObject

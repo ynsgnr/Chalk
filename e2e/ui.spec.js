@@ -280,3 +280,20 @@ test.describe('tablet calibration board', () => {
     expect((await r.get('/layout?token=demo')).status()).toBe(404);
   });
 });
+
+test.describe('tablet follows the phone', () => {
+  test.use({ viewport: { width: 500, height: 350 }, deviceScaleFactor: 2 });
+  test('Setup buttons switch what the tablet page shows', async ({ page, browser, request: r }) => {
+    await r.put('/tablet/mode?token=demo', { data: { mode: 'markers' } });
+    await open(page, '/tablet.html?nostart=1&info=1');
+    await expect(page.locator('#info')).toContainText('markers');
+    const setup = await (await browser.newContext({ viewport: { width: 360, height: 740 } })).newPage();
+    await open(setup, '/setup.html');
+    await expect(setup.locator('#tab-conn')).toContainText('connected · showing markers', { timeout: 6000 });
+    await setup.locator('#show-board').click();
+    await expect(page.locator('#info')).toContainText('mode board', { timeout: 5000 });
+    await expect(setup.locator('#tab-conn')).toContainText('showing board', { timeout: 6000 });
+    await setup.locator('#show-markers').click();
+    await expect(page.locator('#info')).toContainText('markers', { timeout: 5000 });
+  });
+});

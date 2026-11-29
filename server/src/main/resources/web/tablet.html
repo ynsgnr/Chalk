@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Chalk · Tablet pattern</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #fff; overflow: hidden; touch-action: manipulation; }
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; image-rendering: pixelated; display: block; }
+  #start { position: fixed; inset: 0; display: grid; place-items: center; background: #fff; font: 20px system-ui, sans-serif; color: #000; text-align: center; }
+  #start button { font: inherit; padding: 16px 28px; border: 2px solid #000; border-radius: 12px; background: #fff; color: #000; }
+  #info { position: fixed; left: 50%; bottom: 8px; transform: translateX(-50%); font: 14px ui-monospace, monospace; color: #000; background: #fff; padding: 4px 8px; display: none; }
+</style>
+<canvas id="c" aria-label="ArUco markers 44 to 47 for the phone camera"></canvas>
+<div id="start"><div><p>Chalk tablet pattern.<br>Set the screen to full brightness and timeout to never.</p><button id="go">Start (fullscreen)</button></div></div>
+<div id="info" role="status"></div>
+<script src="tablet.js"></script>
+</html>

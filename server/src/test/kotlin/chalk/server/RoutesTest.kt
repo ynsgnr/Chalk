@@ -25,6 +25,9 @@ class RoutesTest {
         if (auth) b.header("Authorization", "Bearer secret")
         return http.send(b.build(), HttpResponse.BodyHandlers.ofByteArray())
     }
+    private fun call(method: String, path: String, body: String): HttpResponse<ByteArray> =
+        http.send(HttpRequest.newBuilder(URI("http://localhost:$port$path")).method(method, HttpRequest.BodyPublishers.ofString(body))
+            .header("Authorization", "Bearer secret").header("Content-Type", "application/json").build(), HttpResponse.BodyHandlers.ofByteArray())
     private fun json(r: HttpResponse<ByteArray>) = Json.parseToJsonElement(String(r.body()))
     private fun calibrate() { repeat(20) { call("POST", "/calib/frame") }; assertEquals(200, call("POST", "/calib/solve").statusCode()) }
 
@@ -72,6 +75,27 @@ class RoutesTest {
         call("POST", "/scan?height=abc"); assertEquals(0.0, scanner.lastHeight)
         call("POST", "/scan?backlit=1"); assertTrue(scanner.lastBacklit)
         call("POST", "/scan"); assertFalse(scanner.lastBacklit)
+    }
+
+    private fun layoutJson(w: Int = 1000, h: Int = 700, drop: String? = null): String {
+        val c = 25; val s = 150
+        val at = mapOf("44" to (c to c), "45" to (w - c - s to c), "46" to (w - c - s to h - c - s), "47" to (c to h - c - s)).filterKeys { it != drop }
+        fun corners(p: Pair<Int, Int>) = "[[${p.first},${p.second}],[${p.first + s},${p.second}],[${p.first + s},${p.second + s}],[${p.first},${p.second + s}]]"
+        return """{"name":"tablet","canvasPx":[$w,$h],"dpr":2,"cellPx":25,"markersPx":{${at.entries.joinToString(",") { "\"${it.key}\":${corners(it.value)}" }}}}"""
+    }
+
+    @Test fun tabletLayoutIsValidatedStoredAndReported() {
+        assertEquals(404, call("GET", "/layout").statusCode())
+        assertEquals(400, call("POST", "/layout", "not json").statusCode())
+        assertEquals(400, call("POST", "/layout", layoutJson(drop = "46")).statusCode())
+        assertEquals(400, call("POST", "/layout", layoutJson(w = 50)).statusCode())
+        assertEquals(204, call("POST", "/layout", layoutJson()).statusCode())
+        val got = Json.parseToJsonElement(String(call("GET", "/layout").body())).jsonObject
+        assertEquals("tablet", got["name"]!!.jsonPrimitive.content)
+        val st = Json.parseToJsonElement(String(call("GET", "/status").body())).jsonObject["layout"]!!.jsonObject
+        assertEquals(1000, st["canvasPx"]!!.jsonArray[0].jsonPrimitive.int)
+        assertEquals(204, call("DELETE", "/layout").statusCode())
+        assertEquals(404, call("GET", "/layout").statusCode())
     }
 
     @Test fun calibrationThenOkChip() {

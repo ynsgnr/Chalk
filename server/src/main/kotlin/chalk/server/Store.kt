@@ -12,6 +12,7 @@ class Store(private val dir: File) {
     private val scans = File(dir, "scans").apply { mkdirs() }
     private val frames = File(dir, "calib_frames").apply { mkdirs() }
     private val calibFile = File(dir, "calib.json")
+    private val layoutFile = File(dir, "layout.json")
 
     private val idFile = File(dir, "last_id")
     private var lastId = maxOf(scans.list()?.mapNotNull { it.toIntOrNull() }?.maxOrNull() ?: 0, idFile.takeIf { it.isFile }?.readText()?.trim()?.toIntOrNull() ?: 0)
@@ -73,6 +74,11 @@ class Store(private val dir: File) {
             j["rms"]!!.jsonPrimitive.double, j["frames"]!!.jsonPrimitive.int, parseSettings(j["settings"]!!.jsonObject),
         )
     }
+
+    /** The marker layout the tablet page reported (pixels), or null. */
+    fun layout(): JsonObject? = readJson(layoutFile)
+    fun saveLayout(j: JsonObject) = atomicWrite(layoutFile, j.toString().toByteArray())
+    fun deleteLayout() { layoutFile.delete() }
 
     fun calibAgeS(): Long = (System.currentTimeMillis() - calibFile.lastModified()) / 1000
 

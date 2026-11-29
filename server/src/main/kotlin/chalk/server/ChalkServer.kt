@@ -63,6 +63,7 @@ private class ChalkApp(
     private var seenAt = 0L
     private var seenCache: Set<Int>? = null
     @Volatile private var boardCorners = 0
+    @Volatile private var wantBoardUntil = 0L
     @Volatile private var residualFault: Pair<Fault, Long>? = null
 
     private class Status(val fault: Fault, val severity: String, val blocks: Boolean)
@@ -92,7 +93,10 @@ private class ChalkApp(
                 finish()
             }
         }
-        get("/status") { json(status()) }
+        get("/status") {
+            if (call.request.queryParameters["board"] != null) wantBoardUntil = System.currentTimeMillis() + 5000
+            json(status())
+        }
         get("/capture.jpg") {
             if (!busy.tryLock()) return@get fail(HttpStatusCode.Conflict, Fault("busy", "Camera is busy", "try again in a moment"))
             try {
@@ -114,6 +118,7 @@ private class ChalkApp(
                 }
             }
         }
+        delete("/calib/frames") { store.clearFrames(); call.respond(HttpStatusCode.NoContent) }
         post("/calib/frame") { calibFrame() }
         post("/calib/solve") { calibSolve() }
         post("/scan") { scan() }
@@ -171,7 +176,7 @@ private class ChalkApp(
             seenCache = p?.let { scanner.markersSeen(it) }
             // Board corners only while calibrating (no valid calibration): helps to line the board up.
             val cal = calibrator
-            boardCorners = if (p != null && cal != null && store.calib()?.settings != camera.settings)
+            boardCorners = if (p != null && cal != null && (now < wantBoardUntil || store.calib()?.settings != camera.settings))
                 runCatching { cal.cornerCount(p) }.getOrDefault(0) else 0
             seenAt = now
         }
@@ -219,7 +224,8 @@ private class ChalkApp(
             }))
             put("calibration", buildJsonObject {
                 put("state", when { calib == null -> "missing"; calib.settings != camera.settings -> "stale"; else -> "ok" })
-                put("rms", calib?.rms ?: 0.0); put("frames", calib?.frames ?: store.frameCount())
+                put("rms", calib?.rms ?: 0.0); put("frames", calib?.frames ?: store.frameCount()); put("pending", store.frameCount())
+                put("cameraId", calib?.settings?.cameraId ?: "")
                 put("ageS", if (calib == null) 0 else store.calibAgeS())
             })
             put("boardCorners", boardCorners)

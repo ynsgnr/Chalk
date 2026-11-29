@@ -50,7 +50,7 @@ body.app > main { order: 1; flex: 1; padding: 14px; display: flex; flex-directio
 .chip.ok { color: var(--ok); } .chip.caution { color: var(--caution); } .chip.warn { color: var(--warn); }
 .alerts { display: flex; flex-direction: column; gap: 12px; }
 .alert { border-left: 6px solid var(--line); border-radius: var(--r); background: var(--panel); padding: 12px; }
-.alert.warn { border-color: var(--warn); } .alert.caution { border-color: var(--caution); }
+.alert.ok { border-color: var(--ok); } .alert.warn { border-color: var(--warn); } .alert.caution { border-color: var(--caution); }
 .alert b { display: block; font-weight: 400; }
 .alert small { display: block; color: var(--dim); font: 13px var(--mono); }
 .alert .btn { margin-top: 8px; }
@@ -116,3 +116,4 @@ body.app > main { order: 1; flex: 1; padding: 14px; display: flex; flex-directio
 }
 @media (max-width: 799px) { .res .side { display: flex; flex-direction: column; gap: 12px; } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }
+.vf.small { max-height: 32dvh; cursor: default; } progress { width: 100%; accent-color: var(--chalk); }

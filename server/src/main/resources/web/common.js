@@ -4,7 +4,7 @@ const hhmm = ms => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute
 
 document.addEventListener('alpine:init', () => {
   Alpine.store('s', {
-    loaded: false, offline: false, chip: '', faults: [], cal: {}, device: {}, seen: [], board: 0, last: null, scans: [], note: '', ok: 0, tick: 0,
+    loaded: false, offline: false, chip: '', faults: [], cal: {}, device: {}, seen: [], board: 0, wantBoard: false, last: null, scans: [], note: '', ok: 0, tick: 0,
     get icon() { return { ok: '✓', caution: '▲', warn: '■' }[this.chip] || '' },
     get label() {
       if (this.offline) return 'No answer from the phone';
@@ -22,7 +22,7 @@ document.addEventListener('alpine:init', () => {
     },
     async refresh(force) {
       try {
-        const r = await fetch('/status');
+        const r = await fetch(this.wantBoard ? '/status?board=1' : '/status');
         if (!r.ok) throw new Error(r.status);
         const j = await r.json();
         const changed = force || !this.loaded || j.lastScan?.id !== this.last?.id;

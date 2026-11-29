@@ -54,6 +54,13 @@ class RoutesTest {
         assertEquals(422, call("POST", "/scan").statusCode())
     }
 
+    @Test fun framesCanBeDiscardedAndAreCountedAsPending() {
+        repeat(3) { call("POST", "/calib/frame") }
+        assertEquals(3, Json.parseToJsonElement(String(call("GET", "/status").body())).jsonObject["calibration"]!!.jsonObject["pending"]!!.jsonPrimitive.int)
+        assertEquals(204, call("DELETE", "/calib/frames").statusCode())
+        assertEquals(0, Json.parseToJsonElement(String(call("GET", "/status").body())).jsonObject["calibration"]!!.jsonObject["pending"]!!.jsonPrimitive.int)
+    }
+
     @Test fun calibrationThenOkChip() {
         calibrate()
         val s = json(call("GET", "/status")).jsonObject

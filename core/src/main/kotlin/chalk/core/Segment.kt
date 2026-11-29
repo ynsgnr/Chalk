@@ -31,7 +31,7 @@ object Segment {
     private const val EDGE_FRACTION = 0.5 // threshold = this fraction of the part contrast (95th percentile), at least MIN_THRESHOLD
     private const val CIRCLE_TOL_MM = 0.05
     private const val MIN_AREA_MM2 = 100.0
-    private const val MIN_HOLE_MM2 = 3.0
+    private const val MIN_HOLE_MM2 = 1.0
 
     /** Finds the largest part on the rectified sheet, ignoring marker areas and the check-bar strip. Throws FaultException. */
     fun find(rect: Mat): Part = Scope().use { s ->

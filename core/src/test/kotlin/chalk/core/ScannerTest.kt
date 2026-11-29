@@ -40,6 +40,24 @@ class ScannerTest {
         assertTrue(abs(num("widthMm") - 100) < 0.1 && abs(num("heightMm") - 60) < 0.1, m)
     }
 
+    /** The user's trackball PCB: the two 2.0 mm holes are what matters. About 7.5 px/mm, like the real mount. */
+    @Test fun smallPcbHoles() {
+        val r = ok(Synth.jpeg(Synth.photo(Synth.sheet(part = PartKind.PCB), scale = 0.6)))
+        val m = String(r.files.getValue("measurements.json"))
+        val holes = Regex("\\{\"cxMm\":([0-9.]+),\"cyMm\":([0-9.]+),\"dMm\":([0-9.]+)\\}").findAll(m).map {
+            Triple(it.groupValues[1].toDouble(), it.groupValues[2].toDouble(), it.groupValues[3].toDouble())
+        }.sortedBy { it.first }.toList()
+        assertEquals(2, holes.size, m)
+        for ((i, h) in holes.withIndex()) {
+            val (ox, oy) = Synth.pcbHoleMm(i)
+            assertTrue(abs(h.third - 2.0) < 0.06, "hole $i diameter ${h.third}")
+            assertTrue(abs(h.first - ox) < 0.05 && abs(h.second - oy) < 0.05, "hole $i centre ${h.first},${h.second} want $ox,$oy")
+        }
+        val cc = Math.hypot(holes[1].first - holes[0].first, holes[1].second - holes[0].second)
+        val want = Math.hypot(Synth.pcbHoleMm(1).first - Synth.pcbHoleMm(0).first, Synth.pcbHoleMm(1).second - Synth.pcbHoleMm(0).second)
+        assertTrue(abs(cc - want) < 0.05, "centre distance $cc want $want")
+    }
+
     @Test fun rectangleAndHoles() {
         val r = ok(good)
         assertTrue(r.residualMm < 0.3, "residual ${r.residualMm}")

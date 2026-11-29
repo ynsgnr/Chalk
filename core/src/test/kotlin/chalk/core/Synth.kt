@@ -7,7 +7,7 @@ import org.opencv.objdetect.CharucoBoard
 import org.opencv.objdetect.Objdetect
 
 /** Synthetic photos: marker sheet + 100x60 mm part with two 8 mm holes, or a ChArUco board, under a known perspective. */
-enum class PartKind { PLAIN, NONE, EDGE, ASYM }
+enum class PartKind { PLAIN, NONE, EDGE, ASYM, PCB }
 
 object Synth {
     const val W = 3000
@@ -22,6 +22,9 @@ object Synth {
 
     fun mm(v: Double) = (v * S).toInt()
 
+    /** Filled disc without OpenCV's anti-aliasing (LINE_AA adds a ~0.5 px border and would bias every hole). */
+    fun disc(img: Mat, cx: Int, cy: Int, r: Int) = Imgproc.circle(img, Point(cx.toDouble(), cy.toDouble()), r, Scalar(255.0, 255.0, 255.0), -1, Imgproc.LINE_8)
+
     fun sheet(skipMarker: Int? = null, shift46Mm: Double = 0.0, part: PartKind = PartKind.PLAIN): Mat {
         val img = Mat(mm(297.0), mm(210.0), CvType.CV_8UC3, Scalar(255.0, 255.0, 255.0))
         val dict = Objdetect.getPredefinedDictionary(Objdetect.DICT_4X4_50)
@@ -34,13 +37,31 @@ object Synth {
             val dx = if (id == 46) shift46Mm else 0.0
             m.copyTo(img.submat(mm(c.second + dx), mm(c.second + dx) + m.rows(), mm(c.first + dx), mm(c.first + dx) + m.cols()))
         }
-        if (part != PartKind.NONE) {
+        if (part == PartKind.PCB) pcb(img)
+        else if (part != PartKind.NONE) {
             val x0 = if (part == PartKind.EDGE) 0.0 else 55.0
             Imgproc.rectangle(img, Point(mm(x0).toDouble(), mm(100.0).toDouble()), Point(mm(155.0).toDouble() - 1, mm(160.0).toDouble() - 1), Scalar(40.0, 40.0, 40.0), -1)
-            for (cx in listOf(75.0, 135.0)) Imgproc.circle(img, Point(mm(cx).toDouble(), mm(130.0).toDouble()), mm(4.0), Scalar(255.0, 255.0, 255.0), -1, Imgproc.LINE_AA)
+            for (cx in listOf(75.0, 135.0)) disc(img, mm(cx), mm(130.0), mm(4.0))
             if (part == PartKind.ASYM) Imgproc.circle(img, Point(mm(140.0).toDouble(), mm(148.0).toDouble()), mm(3.0), Scalar(255.0, 255.0, 255.0), -1, Imgproc.LINE_AA)
         }
         return img
+    }
+
+    /** PCB-like part, 29.0 x 18.85 mm with two 2.0 mm holes; bounding box bottom-left at sheet (PCB_X0, PCB_Y0) with y up. */
+    const val PCB_X0 = 90.5
+    const val PCB_Y0 = 157.4
+    val PCB_HOLES = listOf(7.2 to 11.9, 19.7 to 16.6)
+    /** Pixel (index) centre of hole [i] in the sheet render. */
+    fun pcbHolePx(i: Int) = mm(PCB_X0 + PCB_HOLES[i].first) to mm(PCB_Y0 - PCB_HOLES[i].second)
+    /** The same centre in sheet mm (pixel-edge convention: a drawn pixel i spans i..i+1). */
+    fun pcbHoleMm(i: Int) = (pcbHolePx(i).first + 0.5) / S to (pcbHolePx(i).second + 0.5) / S
+    private fun pcb(img: Mat) {
+        val outline = listOf(4.6 to 0.0, 25.4 to 0.0, 25.4 to 6.85, 29.0 to 6.85, 29.0 to 17.9, 25.2 to 17.9, 25.2 to 18.85,
+            1.1 to 18.85, 0.0 to 17.7, 0.0 to 6.85)
+        fun px(x: Double, y: Double) = Point(mm(PCB_X0 + x).toDouble(), mm(PCB_Y0 - y).toDouble())
+        val pts = MatOfPoint(*outline.map { px(it.first, it.second) }.toTypedArray())
+        Imgproc.fillPoly(img, listOf(pts), Scalar(70.0, 140.0, 60.0), Imgproc.LINE_8)
+        for (i in PCB_HOLES.indices) disc(img, pcbHolePx(i).first, pcbHolePx(i).second, mm(1.0))
     }
 
     /** Camera image with the flat [src] warped by a perspective; [seed] varies the pose. */

@@ -120,6 +120,8 @@ private class ChalkApp(
         }
         get("/layout") { store.layout()?.let { json(it) } ?: notFound() }
         post("/layout") { saveLayout() }
+        put("/layout/scale") { saveScale() }
+        post("/layout/scale/card") { scaleFromCard() }
         delete("/layout") { store.deleteLayout(); call.respond(HttpStatusCode.NoContent) }
         delete("/calib/frames") { store.clearFrames(); call.respond(HttpStatusCode.NoContent) }
         post("/calib/frame") { calibFrame() }
@@ -234,7 +236,7 @@ private class ChalkApp(
             put("boardCorners", boardCorners)
             put("markersSeen", JsonArray((seen ?: emptySet()).sorted().map { JsonPrimitive(it) }))
             put("settingsLocked", calib != null && calib.settings == camera.settings)
-            put("layout", store.layout()?.let { l -> buildJsonObject { put("name", l["name"]!!); put("canvasPx", l["canvasPx"]!!) } } ?: JsonNull)
+            put("layout", store.layout()?.let { l -> buildJsonObject { put("name", l["name"]!!); put("canvasPx", l["canvasPx"]!!); put("mmPerPx", store.scale()?.get("mmPerPx") ?: JsonNull); put("scaleSource", store.scale()?.get("source") ?: JsonNull) } } ?: JsonNull)
             put("lastScan", last?.let { buildJsonObject { put("id", it.first); put("timeMs", it.second) } } ?: JsonNull)
             put("device", buildJsonObject { put("batteryPct", d.batteryPct); put("tempC", d.tempC); put("url", d.url) })
             put("updatedMs", now)
@@ -254,15 +256,21 @@ private class ChalkApp(
             CORNERS.keys.firstOrNull { it !in seen }?.let { return gate(markerFault(it), false) }
             // Height of the part's plane above the marker sheet (e.g. a part on a tablet): results are rescaled to it.
             val height = call.request.queryParameters["height"]?.toDoubleOrNull()?.takeIf { it in 0.0..100.0 } ?: 0.0
-            val backlit = call.request.queryParameters["backlit"]?.let { it == "1" || it == "true" } ?: false
-            when (val r = scanner.scan(shot, calib, ScanOptions(height, backlit))) {
+            var backlit = call.request.queryParameters["backlit"]?.let { it == "1" || it == "true" } ?: false
+            var layout = Layout.A4
+            if (call.request.queryParameters["layout"] == "tablet") {
+                layout = tabletLayout() ?: return gate(if (store.layout() == null) Fault("layout_missing", "Tablet pattern is not showing", "open the tablet pattern in Setup")
+                    else Fault("scale_missing", "Screen scale not calibrated", "calibrate the screen scale in Setup"), false)
+                backlit = true   // the lit screen is the working area
+            }
+            when (val r = scanner.scan(shot, calib, ScanOptions(height, backlit, layout))) {
                 is ScanOutcome.Failed -> gate(r.fault, r.fault.code.startsWith("residual"))
                 is ScanOutcome.Ok -> if (r.residualMm > MAX_RESIDUAL_MM) {
                     gate(Fault("residual", String.format(Locale.ROOT, "Residual %.2f mm > %.2f limit", r.residualMm, MAX_RESIDUAL_MM),
                         "flatten the sheet, check the light"), true)
                 } else {
                     val id = store.nextId()
-                    store.saveScan(id, shot.jpeg, metaJson(shot) { put("id", id); put("residualMm", r.residualMm); put("partHeightMm", height); put("backlit", backlit) }, withScanId(r.files, id))
+                    store.saveScan(id, shot.jpeg, metaJson(shot) { put("id", id); put("residualMm", r.residualMm); put("partHeightMm", height); put("backlit", backlit); put("layout", layout.name) }, withScanId(r.files, id))
                     residualFault = null
                     json(buildJsonObject { put("id", id) })
                 }
@@ -273,6 +281,57 @@ private class ChalkApp(
     private suspend fun RoutingContext.gate(f: Fault, remember: Boolean) {
         if (remember) residualFault = f to System.currentTimeMillis()
         fail(HttpStatusCode.UnprocessableEntity, f)
+    }
+
+    /** The tablet screen as a marker layout in mm, or null if the page is not showing or the pixel pitch is unknown. */
+    private fun tabletLayout(): Layout? = store.scale()?.get("mmPerPx")?.jsonPrimitive?.doubleOrNull?.let { screenLayout(it) }
+
+    private fun screenLayout(mm: Double): Layout? {
+        val l = store.layout() ?: return null
+        val c = l["canvasPx"]!!.jsonArray.map { it.jsonPrimitive.int }
+        val m = l["markersPx"]!!.jsonObject.entries.associate { (id, pts) ->
+            id.toInt() to pts.jsonArray.map { p -> p.jsonArray[0].jsonPrimitive.double to p.jsonArray[1].jsonPrimitive.double }
+        }
+        return Layout.screen("tablet", c[0] to c[1], m, mm)
+    }
+
+    private suspend fun RoutingContext.saveScale() {
+        val mm = try { Json.parseToJsonElement(call.receiveText()).jsonObject["mmPerPx"]?.jsonPrimitive?.doubleOrNull } catch (e: Exception) { null }
+        if (mm == null || mm !in 0.01..1.0) return fail(HttpStatusCode.BadRequest, Fault("bad_scale", "mmPerPx must be between 0.01 and 1", "enter the screen's pixel pitch in mm"))
+        store.saveScale(buildJsonObject { put("mmPerPx", mm); put("source", "manual"); put("timeMs", System.currentTimeMillis()) })
+        call.respond(HttpStatusCode.NoContent)
+    }
+
+    /**
+     * Pixel pitch from a bank card lying on the screen: three shots, each measured in screen pixels (the layout at 0.1 mm/px makes
+     * one rectified pixel one screen pixel), averaged, then solved for scale and edge bias together.
+     */
+    private suspend fun RoutingContext.scaleFromCard() {
+        val calib = store.calib() ?: return gate(Fault("calib_missing", "Not calibrated", "calibrate in Setup"), false)
+        val layout = screenLayout(0.1) ?: return fail(HttpStatusCode.UnprocessableEntity, Fault("layout_missing", "Tablet pattern is not showing", "open the tablet pattern in Setup"))
+        if (!busy.tryLock()) return fail(HttpStatusCode.Conflict, Fault("busy", "Camera is busy", "try again in a moment"))
+        try {
+            val sizes = ArrayList<Pair<Double, Double>>()
+            repeat(3) {
+                val shot = camera.capture()
+                if (calib.settings != shot.settings) return fail(HttpStatusCode.UnprocessableEntity, settingsFault(calib.settings))
+                when (val r = scanner.measureCard(shot, calib, layout)) {
+                    is CardOutcome.Failed -> return fail(HttpStatusCode.UnprocessableEntity, r.fault)
+                    is CardOutcome.Ok -> sizes += r.lengthPx to r.widthPx
+                }
+            }
+            val l = sizes.map { it.first }.average(); val w = sizes.map { it.second }.average()
+            val fit = ScaleFit.fromCard(l, w) ?: return fail(HttpStatusCode.UnprocessableEntity,
+                Fault("not_a_card", "The measured shape is not a bank card", "use an ID-1 card (85.6 x 54 mm) lying flat"))
+            if (Math.abs(fit.lengthMmPerPx / fit.widthMmPerPx - 1) > 0.005) return fail(HttpStatusCode.UnprocessableEntity,
+                Fault("card_inconsistent", "Card length and width disagree by more than 0.5 %", "lay the card flat and square on the screen"))
+            val spreadPx = sizes.maxOf { it.first } - sizes.minOf { it.first }
+            store.saveScale(buildJsonObject {
+                put("mmPerPx", fit.mmPerPx); put("edgeBiasMm", fit.edgeBiasMm); put("source", "card")
+                put("lengthPx", l); put("widthPx", w); put("timeMs", System.currentTimeMillis())
+            })
+            json(buildJsonObject { put("mmPerPx", fit.mmPerPx); put("edgeBiasMm", fit.edgeBiasMm); put("lengthPx", l); put("widthPx", w); put("spreadPx", spreadPx) })
+        } finally { busy.unlock() }
     }
 
     /** The tablet page reports where its four markers are, in screen pixels. Checked for shape, then stored. */

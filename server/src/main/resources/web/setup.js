@@ -1,5 +1,6 @@
 document.addEventListener('alpine:init', () => {
   Alpine.data('setup', () => ({
+    scaleBusy: false, scaleResult: {},
     n: 0, goal: 30, rejected: 0, last: '', running: false, solving: false, result: {}, msg: '',
     step: Number(new URLSearchParams(location.search).get('step')) || 3000,
     get s() { return this.$store.s; },
@@ -35,6 +36,18 @@ document.addEventListener('alpine:init', () => {
         else this.result = { ok: false, text: '■ ' + j.message + ': ' + j.action };
       } catch (e) { this.result = { ok: false, text: '■ No answer from the phone: check the Wi-Fi' }; }
       this.solving = false;
+      await this.s.refresh(true);
+    },
+    async calibScale() {
+      if (this.scaleBusy) return;
+      this.scaleBusy = true; this.scaleResult = {};
+      try {
+        const r = await fetch('/layout/scale/card', { method: 'POST' }), d = await r.json();
+        this.scaleResult = r.ok
+          ? { ok: true, text: '✓ Calibrated: ' + d.mmPerPx.toFixed(5) + ' mm/px (edge bias ' + d.edgeBiasMm.toFixed(3) + ' mm, card ' + d.lengthPx.toFixed(1) + ' x ' + d.widthPx.toFixed(1) + ' px)' }
+          : { ok: false, text: '■ ' + d.message + ': ' + d.action };
+      } catch (e) { this.scaleResult = { ok: false, text: '■ No answer from the phone: check the Wi-Fi' }; }
+      this.scaleBusy = false;
       await this.s.refresh(true);
     },
     async discard() {

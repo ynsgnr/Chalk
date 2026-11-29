@@ -24,12 +24,22 @@ sealed interface ScanOutcome {
 /**
  * [partHeightMm]: how far the part's plane is above the marker sheet (a part on a tablet, a thick part): results are rescaled to it.
  * [backlit]: the part lies on a lit screen: the working area is the bright screen and the part is the dark shape on it.
+ * [layout]: where the markers are (the A4 sheet by default, or markers shown on a tablet screen).
  */
-class ScanOptions(val partHeightMm: Double = 0.0, val backlit: Boolean = false)
+class ScanOptions(val partHeightMm: Double = 0.0, val backlit: Boolean = false, val layout: Layout = Layout.A4)
+
+/** A card on a lit screen measured in screen pixels (between its straight edges), or why that failed. */
+sealed interface CardOutcome {
+    class Ok(val lengthPx: Double, val widthPx: Double) : CardOutcome
+    data class Failed(val fault: Fault) : CardOutcome
+}
 
 /** Implemented by the vision core; the server only sees this. */
 interface Scanner {
     fun scan(shot: Shot, calib: Calib, options: ScanOptions = ScanOptions()): ScanOutcome
     /** Cheap check for the live preview: which of the 4 sheet markers (44-47) are visible. */
     fun markersSeen(jpeg: ByteArray): Set<Int>
+
+    /** Measures an ID-1 card lying on the screen layout [layout] (built at 0.1 mm/px so one rectified pixel is one screen pixel). */
+    fun measureCard(shot: Shot, calib: Calib, layout: Layout): CardOutcome
 }

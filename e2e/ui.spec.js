@@ -237,3 +237,28 @@ test.describe('tablet pattern page', () => {
     expect(lines).toEqual([0, 255, 0, 255]);   // alternating single-pixel columns survive
   });
 });
+
+test.describe('tablet screen scale', () => {
+  test('card calibration shows the result or why it failed, scan page offers the tablet layout', async ({ page, request: r }) => {
+    await r.delete('/layout?token=demo');
+    await open(page, '/setup.html');
+    await expect(page.locator('#scale-card')).toBeHidden();                       // nothing to calibrate until the pattern is showing
+    const c = 25, s = 150, w = 1000, h = 700, cor = (x, y) => [[x, y], [x + s, y], [x + s, y + s], [x, y + s]];
+    await r.post('/layout?token=demo', { data: { name: 'tablet', canvasPx: [w, h], dpr: 2, cellPx: c, markersPx: { 44: cor(c, c), 45: cor(w - c - s, c), 46: cor(w - c - s, h - c - s), 47: cor(c, h - c - s) } } });
+    await expect(page.locator('#tab-scale')).toHaveText('not calibrated');
+    await knob('card=hand');
+    await page.locator('#scale-card').click();
+    await expect(page.locator('#scale-result')).toHaveText("■ The card's edges are not clear: keep hands and other things off the card and lay it flat");
+    await knob('card=ok');
+    await page.locator('#scale-card').click();
+    await expect(page.locator('#scale-result')).toContainText(/✓ Calibrated: 0\.1019\d mm\/px/);
+    await expect(page.locator('#tab-scale')).toContainText(/0\.1019\d mm\/px · card/);
+    await open(page, '/');
+    await page.locator('.opts summary').click();
+    await page.locator('#tablet').check();
+    await expect(page.locator('.opts summary')).toHaveText('Part options (tablet screen)');
+    const req = page.waitForRequest(q => q.url().includes('/scan?height=0&layout=tablet') && q.method() === 'POST');
+    await page.getByRole('button', { name: 'Chalk it!' }).click();
+    await req;
+  });
+});

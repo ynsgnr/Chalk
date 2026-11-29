@@ -21,6 +21,25 @@ class ScannerTest {
 
     private val good by lazy { Synth.jpeg(Synth.photo(Synth.sheet())) }
 
+    /** Dim sheet with lamp falloff (centre bright, corners 45 % darker) must still give the right outline. */
+    @Test fun dimUnevenLightStillFindsThePart() {
+        val photo = Synth.photo(Synth.sheet())
+        val f = org.opencv.core.Mat(); photo.convertTo(f, org.opencv.core.CvType.CV_32FC3)
+        val g = org.opencv.core.Mat(photo.rows(), photo.cols(), org.opencv.core.CvType.CV_32F)
+        val cx = photo.cols() / 2.0; val cy = photo.rows() / 2.0; val rmax = Math.hypot(cx, cy)
+        g.put(0, 0, FloatArray(photo.rows() * photo.cols()) { i ->
+            val r = Math.hypot(i % photo.cols() - cx, i / photo.cols() - cy) / rmax
+            (0.3 * (1 - 0.45 * r * r)).toFloat()
+        })
+        val ch = ArrayList<org.opencv.core.Mat>(); org.opencv.core.Core.split(f, ch)
+        ch.forEach { org.opencv.core.Core.multiply(it, g, it) }
+        org.opencv.core.Core.merge(ch, f)
+        val dim = org.opencv.core.Mat(); f.convertTo(dim, org.opencv.core.CvType.CV_8UC3)
+        val m = String(ok(Synth.jpeg(dim)).files.getValue("measurements.json"))
+        fun num(k: String) = Regex("\"$k\":([0-9.]+)").find(m)!!.groupValues[1].toDouble()
+        assertTrue(abs(num("widthMm") - 100) < 0.1 && abs(num("heightMm") - 60) < 0.1, m)
+    }
+
     @Test fun rectangleAndHoles() {
         val r = ok(good)
         assertTrue(r.residualMm < 0.3, "residual ${r.residualMm}")

@@ -262,3 +262,21 @@ test.describe('tablet screen scale', () => {
     await req;
   });
 });
+
+test.describe('tablet calibration board', () => {
+  test.use({ viewport: { width: 500, height: 350 }, deviceScaleFactor: 2 });
+  test('draws the 7x10 ChArUco board and does not touch the reported layout', async ({ page, request: r }) => {
+    await r.delete('/layout?token=demo');
+    await open(page, '/tablet.html?nostart=1&board=1&info=1');
+    await expect(page.locator('#info')).toContainText('board 448x640 px · square 64 px');   // canvas 1000x700: cell = min(1000/56, 700/80) = 8
+    const px = await page.evaluate(() => {
+      const g = document.getElementById('c').getContext('2d'), v = (x, y) => g.getImageData(x, y, 1, 1).data[0];
+      const x0 = Math.floor((1000 - 448) / 2), y0 = Math.floor((700 - 640) / 2);
+      return { outside: v(5, 5), first: v(x0 + 4, y0 + 4), second: v(x0 + 8 * 8 + 4, y0 + 4) };   // board corner square is black, the next white-ish square is white
+    });
+    expect(px.outside).toBe(255);
+    expect(px.first).toBe(0);
+    await page.waitForTimeout(800);
+    expect((await r.get('/layout?token=demo')).status()).toBe(404);
+  });
+});

@@ -27,7 +27,8 @@ class Part(val outer: Shape, val holes: List<Shape>, val widthMm: Double, val he
 object Segment {
     private const val UP = 2              // contour tracing at 2x resolution
     private const val HALF_PX_MM = 0.5 / UP / Sheet.PPM   // boundary pixels sit this far inside the true edge
-    private const val MIN_CONTRAST = 20.0 // Otsu threshold below this = nothing on the sheet
+    private const val MIN_THRESHOLD = 8.0 // gray levels above the paper surface: below this it is noise or shading
+    private const val EDGE_FRACTION = 0.5 // threshold = this fraction of the part contrast (95th percentile), at least MIN_THRESHOLD
     private const val CIRCLE_TOL_MM = 0.05
     private const val MIN_AREA_MM2 = 100.0
     private const val MIN_HOLE_MM2 = 3.0
@@ -38,17 +39,14 @@ object Segment {
         Imgproc.cvtColor(rect, gray, Imgproc.COLOR_BGR2GRAY)
         Imgproc.GaussianBlur(gray, gray, Size(5.0, 5.0), 0.0)
         val roi = s(roiMask(gray.size()))
-        val paper = paperLevel(s, gray, roi)
-        val diff = s(Mat())
-        Core.absdiff(gray, Scalar(paper), diff)
+        val (diff, sigma) = backgroundDiff(s, gray, roi)
         val masked = s(Mat())
         Core.bitwise_and(diff, roi, masked)   // 255-mask AND keeps the value; outside the ROI it is 0
+        val thr = threshold(masked, maxOf(MIN_THRESHOLD, 6 * sigma)) ?: throw missing()
         val big = s(Mat())
         Imgproc.resize(masked, big, Size(), UP.toDouble(), UP.toDouble(), Imgproc.INTER_CUBIC)
-        if (Core.minMaxLoc(big).maxVal < 2 * MIN_CONTRAST) throw missing()   // Otsu is meaningless on a flat image
         val mask = s(Mat())
-        val otsu = Imgproc.threshold(big, mask, 0.0, 255.0, Imgproc.THRESH_BINARY or Imgproc.THRESH_OTSU)  // 50% edge, no bias
-        if (otsu < MIN_CONTRAST) throw missing()
+        Imgproc.threshold(big, mask, thr, 255.0, Imgproc.THRESH_BINARY)
         val k = s(Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(3.0, 3.0)))
         Imgproc.morphologyEx(mask, mask, Imgproc.MORPH_OPEN, k)
 
@@ -124,11 +122,92 @@ object Segment {
         }
     }
 
-    /** Most common gray level inside the region of interest = the paper. */
-    private fun paperLevel(s: Scope, gray: Mat, roi: Mat): Double {
-        val hist = s(Mat())
-        Imgproc.calcHist(listOf(gray), s(MatOfInt(0)), roi, hist, s(MatOfInt(256)), s(MatOfFloat(0f, 256f)))
-        return Core.minMaxLoc(hist).maxLoc.y
+    /**
+     * |gray - paper surface| as 8-bit, plus the noise sigma of the paper. The paper surface is a robust quadratic
+     * fit (lamp falloff and vignetting make the sheet darker toward its edges) on a 1 px/mm copy.
+     */
+    private fun backgroundDiff(s: Scope, gray: Mat, roi: Mat): Pair<Mat, Double> {
+        val w = Sheet.W_MM.toInt(); val h = Sheet.H_MM.toInt()
+        val small = s(Mat()); val roiS = s(Mat())
+        Imgproc.resize(gray, small, Size(w.toDouble(), h.toDouble()), 0.0, 0.0, Imgproc.INTER_AREA)
+        Imgproc.resize(roi, roiS, Size(w.toDouble(), h.toDouble()), 0.0, 0.0, Imgproc.INTER_NEAREST)
+        Imgproc.erode(roiS, roiS, s(Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(3.0, 3.0))))
+        val v = ByteArray(w * h).also { small.get(0, 0, it) }
+        val inRoi = ByteArray(w * h).also { roiS.get(0, 0, it) }.map { it.toInt() != 0 }
+        fun basis(i: Int): DoubleArray {
+            val x = (i % w - w / 2.0) / (w / 2.0); val y = (i / w - h / 2.0) / (h / 2.0)
+            return doubleArrayOf(1.0, x, y, x * x, x * y, y * y)
+        }
+        // Seed with the median level of the usable area (the paper, if the part covers under half of it): the most
+        // common level would be a big dark part, because falloff spreads the paper over many gray levels.
+        val hist = IntArray(256)
+        for (i in v.indices) if (inRoi[i]) hist[v[i].toInt() and 0xFF]++
+        val total = hist.sum()
+        var acc = 0
+        var mode = 0
+        while (mode < 255 && acc + hist[mode] < total / 2) { acc += hist[mode]; mode++ }
+        val band = 0.35 * mode + 10
+        var use = v.indices.map { inRoi[it] && abs((v[it].toInt() and 0xFF) - mode) < band }
+        var coef = DoubleArray(6)
+        var sigma = 0.0
+        repeat(6) {
+            val a = Array(6) { DoubleArray(6) }; val b = DoubleArray(6)
+            for (i in v.indices) if (use[i]) {
+                val f = basis(i); val z = (v[i].toInt() and 0xFF).toDouble()
+                for (r in 0 until 6) { b[r] += f[r] * z; for (c in 0 until 6) a[r][c] += f[r] * f[c] }
+            }
+            coef = solve(a, b)
+            val res = DoubleArray(v.size) { i -> (v[i].toInt() and 0xFF) - basis(i).zip(coef).sumOf { (f, c) -> f * c } }
+            val n = use.count { it }.coerceAtLeast(1)
+            sigma = sqrt(res.indices.filter { use[it] }.sumOf { res[it] * res[it] } / n)
+            val cut = (3 * sigma).coerceAtLeast(4.0)
+            use = v.indices.map { inRoi[it] && abs(res[it]) < cut }
+        }
+        val bgSmall = s(Mat(h, w, CvType.CV_32F))
+        bgSmall.put(0, 0, FloatArray(w * h) { i -> basis(i).zip(coef).sumOf { (f, c) -> f * c }.toFloat() })
+        val bg = s(Mat()); val g32 = s(Mat()); val d32 = s(Mat()); val d8 = s(Mat())
+        Imgproc.resize(bgSmall, bg, gray.size(), 0.0, 0.0, Imgproc.INTER_CUBIC)
+        gray.convertTo(g32, CvType.CV_32F)
+        Core.absdiff(g32, bg, d32)
+        d32.convertTo(d8, CvType.CV_8U)
+        return Pair(d8.clone(), sigma)
+    }
+
+    /** Gauss elimination with partial pivoting for the 6x6 normal equations. */
+    private fun solve(a: Array<DoubleArray>, b: DoubleArray): DoubleArray {
+        val n = b.size
+        for (c in 0 until n) {
+            val p = (c until n).maxByOrNull { abs(a[it][c]) }!!
+            a[c] = a[p].also { a[p] = a[c] }; b[c] = b[p].also { b[p] = b[c] }
+            if (abs(a[c][c]) < 1e-12) continue
+            for (r in c + 1 until n) {
+                val f = a[r][c] / a[c][c]
+                for (k in c until n) a[r][k] -= f * a[c][k]
+                b[r] -= f * b[c]
+            }
+        }
+        val x = DoubleArray(n)
+        for (r in n - 1 downTo 0) {
+            var sum = b[r]
+            for (k in r + 1 until n) sum -= a[r][k] * x[k]
+            x[r] = if (abs(a[r][r]) < 1e-12) 0.0 else sum / a[r][r]
+        }
+        return x
+    }
+
+    /**
+     * Threshold for the part mask: [EDGE_FRACTION] of the part contrast (95th percentile of the pixels above [floor]),
+     * never below [floor]. Null if fewer than [MIN_AREA_MM2] of pixels are above the floor (nothing on the sheet).
+     */
+    private fun threshold(masked: Mat, floor: Double): Double? {
+        val data = ByteArray((masked.total()).toInt()).also { masked.get(0, 0, it) }
+        val hist = IntArray(256)
+        var n = 0
+        for (b in data) { val v = b.toInt() and 0xFF; if (v > floor) { hist[v]++; n++ } }
+        if (n < MIN_AREA_MM2 * Sheet.PPM * Sheet.PPM) return null
+        var acc = 0; var p95 = 0
+        for (v in 0..255) { acc += hist[v]; if (acc >= 0.95 * n) { p95 = v; break } }
+        return maxOf(floor, EDGE_FRACTION * p95)
     }
 
     private fun roiMask(size: Size): Mat {

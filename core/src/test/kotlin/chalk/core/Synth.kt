@@ -77,7 +77,7 @@ object Synth {
     /** What the tablet page shows: a white screen with the layout's four markers and a dark PCB on it (backlit), at S px/mm. */
     const val TAB_OX = 59.0
     const val TAB_OY = 127.0
-    fun tabletScreen(layout: Layout, card: Boolean = false, cardAngleDeg: Double = 0.0): Mat {
+    fun tabletScreen(layout: Layout, card: Boolean = false, cardAngleDeg: Double = 0.0, part: Boolean = true): Mat {
         val img = Mat(mm(layout.heightMm), mm(layout.widthMm), CvType.CV_8UC3, Scalar(255.0, 255.0, 255.0))
         val dict = Objdetect.getPredefinedDictionary(Objdetect.DICT_4X4_50)
         for (id in layout.markers.keys) {
@@ -96,7 +96,7 @@ object Synth {
                     pts.add(Point((cx + x * Math.cos(a) - y * Math.sin(a)) * S, (cy + x * Math.sin(a) + y * Math.cos(a)) * S))
                 }
             Imgproc.fillPoly(img, listOf(MatOfPoint(*pts.toTypedArray())), Scalar(30.0, 30.0, 30.0), Imgproc.LINE_8)
-        } else pcb(img, TAB_OX, TAB_OY)
+        } else if (part) pcb(img, TAB_OX, TAB_OY)
         return img
     }
 

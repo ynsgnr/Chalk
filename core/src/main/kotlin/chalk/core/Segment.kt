@@ -31,7 +31,8 @@ object Segment {
     private const val EDGE_FRACTION = 0.5 // threshold = this fraction of the part contrast (95th percentile), at least MIN_THRESHOLD
     private const val CIRCLE_TOL_MM = 0.05
     private const val MIN_AREA_MM2 = 100.0
-    private const val MIN_HOLE_MM2 = 1.0
+    private const val MIN_HOLE_MM2 = 1.0       // round holes down to ~1.2 mm
+    private const val MIN_FREE_HOLE_MM2 = 8.0  // holes that are not round (slots, cut-outs) must be at least this big: smaller ones are silkscreen, pads, specks
 
     /** Finds the largest part on the rectified sheet, ignoring marker areas and the check-bar strip. Throws FaultException. */
     fun find(rect: Mat): Part = Scope().use { s ->
@@ -70,6 +71,7 @@ object Segment {
             val holes = contours.indices
                 .filter { hier.get(0, it)[3].toInt() == best && Imgproc.contourArea(contours[it]) >= MIN_HOLE_MM2 * px2 }
                 .map { toShape(contours[it], -HALF_PX_MM) }
+                .filter { it.circle != null || polyArea(it.pts) >= MIN_FREE_HOLE_MM2 }
             val xs = outer.pts.map { it.first }
             val ys = outer.pts.map { it.second }
             Part(outer, holes, xs.max() - xs.min(), ys.max() - ys.min(), polyArea(outer.pts))

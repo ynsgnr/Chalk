@@ -324,3 +324,13 @@ test.describe('known-shape self-check', () => {
     await r.put('/tablet/mode?token=demo', { data: { mode: 'markers' } });
   });
 });
+
+test('edge compensation: default 0.10, can be changed in Setup', async ({ page, request: r }) => {
+  await r.put('/settings/edge?token=demo', { data: { mm: 0.1 } });
+  await open(page, '/setup.html');
+  await expect(page.locator('#edge')).toHaveValue('0.1');
+  await page.locator('#edge').fill('0.06');
+  await page.locator('#edge').blur();
+  await expect.poll(async () => (await (await r.get('/settings/edge?token=demo')).json()).mm).toBe(0.06);
+  await r.put('/settings/edge?token=demo', { data: { mm: 0.1 } });
+});

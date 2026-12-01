@@ -62,7 +62,7 @@ class ChalkScanner(private val newId: () -> String = { "scan" }) : Scanner {
         val rect = rz.rect; val k = rz.k; val srcM = rz.srcM; val dst = rz.dst; val residual = rz.residual
         settingsDiff(shot.settings, calib.settings)?.let { throw settings(it) }
 
-        val seen = Segment.find(rect, options.backlit, layout)   // as seen from the camera: matches rectified.png
+        val seen = Segment.find(rect, options.backlit, layout, options.edgeOffsetMm)   // as seen from the camera: matches rectified.png
         var part = seen
         var camH = 0.0
         if (partHeightMm > 0) {
@@ -75,7 +75,7 @@ class ChalkScanner(private val newId: () -> String = { "scan" }) : Scanner {
         val files = mapOf(
             "shape.dxf" to Export.dxf(part),
             "shape.svg" to Export.svg(part),
-            "measurements.json" to Export.measurements(id, part, residual, partHeightMm, camH),
+            "measurements.json" to Export.measurements(id, part, residual, partHeightMm, camH, options.edgeOffsetMm),
             "overlay.png" to encodePng(overlay(s, rect, seen)),
             "rectified.png" to encodePng(rect),
         )

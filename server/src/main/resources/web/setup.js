@@ -1,6 +1,6 @@
 document.addEventListener('alpine:init', () => {
   Alpine.data('setup', () => ({
-    scaleBusy: false, scaleResult: {}, checkBusy: false, check: [],
+    edge: 0.1, scaleBusy: false, scaleResult: {}, checkBusy: false, check: [],
     n: 0, goal: 30, rejected: 0, last: '', running: false, solving: false, result: {}, msg: '',
     step: Number(new URLSearchParams(location.search).get('step')) || 3000,
     get s() { return this.$store.s; },
@@ -12,7 +12,7 @@ document.addEventListener('alpine:init', () => {
       return c.state === 'stale' ? 'stale: camera settings changed, recalibrate' : 'missing';
     },
     async init() {
-      await this.s.ready; this.s.wantBoard = true;
+      await this.s.ready; this.s.wantBoard = true; this.edge = this.s.edge;
       this.n = this.s.cal.pending || 0;
       addEventListener('pagehide', () => { this.running = false; });
     },
@@ -38,6 +38,11 @@ document.addEventListener('alpine:init', () => {
       this.solving = false;
       if (this.result.ok && this.s.tablet && this.s.tablet.connected) await this.tabletMode('markers');
       await this.s.refresh(true);
+    },
+    async saveEdge() {
+      const v = Math.min(0.5, Math.max(0, Number(this.edge) || 0));
+      this.edge = v;
+      await fetch('/settings/edge', { method: 'PUT', body: JSON.stringify({ mm: v }) });
     },
     async tabletMode(m) {
       await fetch('/tablet/mode', { method: 'PUT', body: JSON.stringify({ mode: m }) });

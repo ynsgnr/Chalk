@@ -24,9 +24,11 @@ sealed interface ScanOutcome {
 /**
  * [partHeightMm]: how far the part's plane is above the marker sheet (a part on a tablet, a thick part): results are rescaled to it.
  * [backlit]: the part lies on a lit screen: the working area is the bright screen and the part is the dark shape on it.
+ * [edgeOffsetMm]: dark parts read this much too small per edge and bright holes too big (light bleeding over the edge): every boundary is
+ * moved this far toward the bright side. 0 = raw. Fitted on ground-shank bits, see docs/phase-reports.md.
  * [layout]: where the markers are (the A4 sheet by default, or markers shown on a tablet screen).
  */
-class ScanOptions(val partHeightMm: Double = 0.0, val backlit: Boolean = false, val layout: Layout = Layout.A4)
+class ScanOptions(val partHeightMm: Double = 0.0, val backlit: Boolean = false, val layout: Layout = Layout.A4, val edgeOffsetMm: Double = 0.0)
 
 /** A card on a lit screen measured in screen pixels (between its straight edges), or why that failed. */
 sealed interface CardOutcome {

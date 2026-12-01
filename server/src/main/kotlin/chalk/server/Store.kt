@@ -8,12 +8,15 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
 /** Everything on disk under dataDir: calib.json, calib_frames/, scans/<id>/. */
+const val DEFAULT_EDGE_OFFSET_MM = 0.10
+
 class Store(private val dir: File) {
     private val scans = File(dir, "scans").apply { mkdirs() }
     private val frames = File(dir, "calib_frames").apply { mkdirs() }
     private val calibFile = File(dir, "calib.json")
     private val layoutFile = File(dir, "layout.json")
     private val scaleFile = File(dir, "scale.json")
+    private val edgeFile = File(dir, "edge.json")
 
     private val idFile = File(dir, "last_id")
     private var lastId = maxOf(scans.list()?.mapNotNull { it.toIntOrNull() }?.maxOrNull() ?: 0, idFile.takeIf { it.isFile }?.readText()?.trim()?.toIntOrNull() ?: 0)
@@ -84,6 +87,10 @@ class Store(private val dir: File) {
     /** Screen pixel pitch in mm (from a card or typed in), or null. */
     fun scale(): JsonObject? = readJson(scaleFile)
     fun saveScale(j: JsonObject) = atomicWrite(scaleFile, j.toString().toByteArray())
+
+    /** Edge compensation in mm per edge (see ScanOptions.edgeOffsetMm). Default 0.10: fitted on ground drill-bit shanks. */
+    fun edgeOffsetMm(): Double = readJson(edgeFile)?.get("mm")?.jsonPrimitive?.doubleOrNull ?: DEFAULT_EDGE_OFFSET_MM
+    fun saveEdgeOffset(mm: Double) = atomicWrite(edgeFile, buildJsonObject { put("mm", mm) }.toString().toByteArray())
 
     fun calibAgeS(): Long = (System.currentTimeMillis() - calibFile.lastModified()) / 1000
 

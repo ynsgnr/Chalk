@@ -45,6 +45,7 @@ class FakeScanner : Scanner {
     @Volatile var lastHeight = -1.0
     @Volatile var lastBacklit = false
     @Volatile var lastLayout = ""
+    @Volatile var lastEdge = -1.0
     @Volatile var card: CardOutcome = CardOutcome.Ok(839.3, 529.0)
     override fun measureCard(shot: Shot, calib: Calib, layout: Layout): CardOutcome = card
     @Volatile var shapeBiasMm = 0.0   // dark shapes read this much too small, bright holes this much too big
@@ -52,7 +53,7 @@ class FakeScanner : Scanner {
         ShapesOutcome.Ok(cells.map { c -> 4.0 + if (c.hole) shapeBiasMm else -shapeBiasMm })
 
     override fun scan(shot: Shot, calib: Calib, options: ScanOptions): ScanOutcome {
-        lastHeight = options.partHeightMm; lastBacklit = options.backlit; lastLayout = options.layout.name
+        lastHeight = options.partHeightMm; lastBacklit = options.backlit; lastLayout = options.layout.name; lastEdge = options.edgeOffsetMm
         val png = bytes(image(420, 594) { color = Color.GRAY; drawRect(100, 200, 220, 130) }, "png")
         val svg = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 210 297" width="210mm" height="297mm">
 <rect x="55" y="100" width="100" height="60" rx="4"/><circle cx="72" cy="130" r="4"/><circle cx="138" cy="130" r="4"/></svg>"""

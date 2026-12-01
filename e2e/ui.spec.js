@@ -298,3 +298,29 @@ test.describe('tablet follows the phone', () => {
     await expect(page.locator('#info')).toContainText('markers', { timeout: 5000 });
   });
 });
+
+test.describe('known-shape self-check', () => {
+  test.use({ viewport: { width: 720, height: 1152 }, deviceScaleFactor: 2 });   // 1440 x 2304 device pixels, like the S9 FE
+  test('tablet draws exact-size shapes and Setup shows drawn vs measured', async ({ page, browser, request: r }) => {
+    await r.put('/tablet/mode?token=demo', { data: { mode: 'shapes' } });
+    await open(page, '/tablet.html?nostart=1&info=1');
+    await expect(page.locator('#info')).toContainText('shapes', { timeout: 5000 });
+    await expect.poll(async () => ((await (await r.get('/layout?token=demo')).json()).shapes || []).length, { timeout: 5000 }).toBe(6);
+    const first = ((await (await r.get('/layout?token=demo')).json()).shapes)[0];   // the 40 px dark disc
+    const px = await page.evaluate(([cx, cy]) => {
+      const g = document.getElementById('c').getContext('2d'), v = (x, y) => g.getImageData(x, y, 1, 1).data[0];
+      let n = 0; for (let x = cx - 60; x < cx + 60; x++) if (v(x, cy) < 128) n++;
+      return { w: n };
+    }, [first.cxPx, first.cyPx]);
+    expect(px.w).toBe(40);   // a 40 px disc crosses 40 dark device pixels on its centre row
+    const setup = await (await browser.newContext({ viewport: { width: 360, height: 740 } })).newPage();
+    await r.put('/layout/scale?token=demo', { data: { mmPerPx: 0.1 } });
+    await open(setup, '/setup.html');
+    await expect(setup.locator('#selfcheck')).toBeVisible({ timeout: 6000 });
+    await setup.locator('#selfcheck').click();
+    await expect(setup.locator('#check-table tbody tr')).toHaveCount(6);
+    await expect(setup.locator('#check-table')).toContainText('Dark disc 40 px');
+    await expect(setup.locator('#check-table')).toContainText('Bright hole 20 px');
+    await r.put('/tablet/mode?token=demo', { data: { mode: 'markers' } });
+  });
+});

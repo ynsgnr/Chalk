@@ -25,6 +25,26 @@ function drawBoard() {
   info.style.display = q.get('info') ? 'block' : 'none';
 }
 
+// Known-shape self-check: three columns of cells, 400 px apart. Row 1: dark discs on the white screen. Row 2: a dark 300 px patch with a
+// bright hole. Sizes are exact device pixels, so the drawn size is the truth the phone compares its measurement with.
+const DISCS = [40, 70, 100], HOLES = [20, 50, 100], PITCH = 400, PATCH = 300;
+function shapeCells() {
+  const cells = [], x0 = Math.round(W / 2 - PITCH), y0 = Math.round(H / 2 - PITCH / 2);
+  DISCS.forEach((d, i) => cells.push({ kind: 'disc', cxPx: x0 + i * PITCH, cyPx: y0, dPx: d, windowHalfPx: 240 }));
+  HOLES.forEach((d, i) => cells.push({ kind: 'hole', cxPx: x0 + i * PITCH, cyPx: y0 + PITCH, dPx: d, windowHalfPx: 240 }));
+  return cells;
+}
+function drawShapeCells(cells) {
+  ctx.fillStyle = '#000';
+  for (const c of cells) {
+    if (c.kind === 'disc') { ctx.beginPath(); ctx.arc(c.cxPx, c.cyPx, c.dPx / 2, 0, 2 * Math.PI); ctx.fill(); }
+    else {
+      ctx.fillStyle = '#000'; ctx.fillRect(c.cxPx - PATCH / 2, c.cyPx - PATCH / 2, PATCH, PATCH);
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(c.cxPx, c.cyPx, c.dPx / 2, 0, 2 * Math.PI); ctx.fill(); ctx.fillStyle = '#000';
+    }
+  }
+}
+
 function draw() {
   if (mode === 'board') return drawBoard();
   const { cell, S, at } = layout();
@@ -39,10 +59,12 @@ function draw() {
     for (let x = 0; x < sw; x += 2) ctx.fillRect(x0 + x, y0, 1, sh);
     for (let y = 0; y < sh; y += 2) ctx.fillRect(x0, y0 + sh + 20 + y, sw, 1);
   }
+  const cells = mode === 'shapes' ? shapeCells() : [];
+  if (cells.length) drawShapeCells(cells);
   const corners = {};
   for (const id in at) { const [x, y] = at[id]; corners[id] = [[x, y], [x + S, y], [x + S, y + S], [x, y + S]]; }
-  const body = { name: 'tablet', canvasPx: [W, H], dpr: devicePixelRatio, cellPx: cell, markersPx: corners };
-  info.textContent = W + 'x' + H + ' px · dpr ' + devicePixelRatio + ' · cell ' + cell + ' px · markers';
+  const body = { name: 'tablet', canvasPx: [W, H], dpr: devicePixelRatio, cellPx: cell, markersPx: corners, shapes: cells };
+  info.textContent = W + 'x' + H + ' px · dpr ' + devicePixelRatio + ' · cell ' + cell + ' px · ' + (mode === 'shapes' ? 'shapes' : 'markers');
   info.style.display = q.get('info') ? 'block' : 'none';
   clearTimeout(timer);
   timer = setTimeout(() => fetch('/layout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {}), 400);

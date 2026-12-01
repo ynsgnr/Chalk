@@ -189,6 +189,35 @@ class ScannerTest {
         assertTrue(abs(hole[0] - 2 * Synth.mm(2.65) / 12.0) < 0.08, "hole ${hole[0]}")   // drawn with an integer pixel radius: 31 px = 5.17 mm
     }
 
+    /** Known shapes drawn on the screen (dark discs, bright holes in a dark patch) are measured back within 0.1 mm. */
+    @Test fun knownShapesOnTheScreenAreMeasured() {
+        val mm = 0.1019; val layout = tabletLayout(mm)
+        val screen = Synth.tabletScreen(layout, part = false)
+        val x0 = layout.widthMm / 2 - 400 * mm; val y0 = layout.heightMm / 2 - 200 * mm
+        val cells = ArrayList<ShapeCell>(); val drawn = ArrayList<Double>()
+        fun px(v: Double) = Synth.mm(v)
+        for ((i, d) in listOf(40, 70, 100).withIndex()) {
+            val cx = x0 + i * 400 * mm; val cy = y0
+            org.opencv.imgproc.Imgproc.circle(screen, org.opencv.core.Point(px(cx).toDouble(), px(cy).toDouble()), Math.round(d * mm * 12.0 / 2).toInt(), org.opencv.core.Scalar(0.0, 0.0, 0.0), -1, org.opencv.imgproc.Imgproc.LINE_8)
+            cells += ShapeCell(false, listOf(cx - 240 * mm, cy - 240 * mm, cx + 240 * mm, cy + 240 * mm)); drawn += d * mm
+        }
+        for ((i, d) in listOf(20, 50, 100).withIndex()) {
+            val cx = x0 + i * 400 * mm; val cy = y0 + 400 * mm
+            org.opencv.imgproc.Imgproc.rectangle(screen, org.opencv.core.Point(px(cx - 150 * mm).toDouble(), px(cy - 150 * mm).toDouble()),
+                org.opencv.core.Point(px(cx + 150 * mm).toDouble(), px(cy + 150 * mm).toDouble()), org.opencv.core.Scalar(0.0, 0.0, 0.0), -1)
+            Synth.disc(screen, px(cx), px(cy), Math.round(d * mm * 12.0 / 2).toInt().coerceAtLeast(1))
+            cells += ShapeCell(true, listOf(cx - 240 * mm, cy - 240 * mm, cx + 240 * mm, cy + 240 * mm)); drawn += d * mm
+        }
+        val r = scanner.measureShapes(Shot(Synth.jpeg(Synth.photo(screen, scale = 0.6)), Synth.settings, 0), Synth.calib, layout, cells)
+        assertIs<ShapesOutcome.Ok>(r, (r as? ShapesOutcome.Failed)?.fault?.message)
+        for ((i, m) in r.diametersMm.withIndex()) {
+            assertNotNull(m, "cell $i not found")
+            // the drawn disc has an integer pixel radius at 12 px/mm, so compare with that, not the nominal pixel size
+            val want = 2 * Math.round(drawn[i] * 12.0 / 2).toInt().coerceAtLeast(1) / 12.0
+            assertTrue(abs(m - want) < 0.1, "cell $i measured $m want $want")
+        }
+    }
+
     @Test fun rectangleAndHoles() {
         val r = ok(good)
         assertTrue(r.residualMm < 0.3, "residual ${r.residualMm}")

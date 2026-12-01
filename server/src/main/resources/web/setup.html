@@ -43,9 +43,15 @@
     <div class="tools">
       <a href="tablet.html" id="tab-link" role="button" class="btn">Open the tablet pattern</a>
       <button class="btn" id="show-markers" x-show="$store.s.tablet && $store.s.tablet.connected" x-cloak @click="tabletMode('markers')">Show markers on the tablet</button>
+      <button class="btn" id="show-shapes" x-show="$store.s.tablet && $store.s.tablet.connected" x-cloak @click="tabletMode('shapes')">Show test shapes</button>
       <button class="btn" id="show-board" x-show="$store.s.tablet && $store.s.tablet.connected" x-cloak @click="tabletMode('board')">Show the calibration board</button>
       <button class="btn" id="scale-card" x-show="$store.s.layout" x-cloak @click="calibScale()" :aria-disabled="scaleBusy ? 'true' : 'false'" x-text="scaleBusy ? 'Measuring...' : 'Calibrate scale with a card'">Calibrate scale with a card</button>
     </div>
+    <div class="tools" x-show="$store.s.layout && $store.s.layout.shapes" x-cloak>
+      <button class="btn" id="selfcheck" @click="selfCheck()" :aria-disabled="checkBusy ? 'true' : 'false'" x-text="checkBusy ? 'Measuring...' : 'Self-check with the shapes (screen clear)'">Self-check</button>
+    </div>
+    <table id="check-table" x-show="check.length" x-cloak><thead><tr><th>Shape</th><th>Drawn</th><th>Measured</th><th>Diff</th></tr></thead>
+      <tbody><template x-for="r in check" :key="r.key"><tr><td x-text="r.label"></td><td class="num" x-text="r.drawn"></td><td class="num" x-text="r.measured"></td><td class="num" x-text="r.diff"></td></tr></template></tbody></table>
     <p class="dim hint" x-show="$store.s.layout" x-cloak>Lay a bank card flat in the middle of the lit area, square to the screen, hands away. Three shots are measured between its straight edges.</p>
     <div class="alert" :class="scaleResult.ok ? 'ok' : 'warn'" role="alert" x-show="scaleResult.text" x-cloak><b id="scale-result" x-text="scaleResult.text"></b></div>
   </section>

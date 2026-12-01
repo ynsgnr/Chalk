@@ -34,6 +34,15 @@ sealed interface CardOutcome {
     data class Failed(val fault: Fault) : CardOutcome
 }
 
+/** One test shape on a screen, as the scanner should measure it: a dark disc on the lit screen, or a bright hole in a dark patch. */
+class ShapeCell(val hole: Boolean, val windowMm: List<Double>)   // window = x0, y0, x1, y1 around the shape (and its patch), in layout mm
+
+/** Measured diameters in mm, one per cell (null where the shape was not found). */
+sealed interface ShapesOutcome {
+    class Ok(val diametersMm: List<Double?>) : ShapesOutcome
+    data class Failed(val fault: Fault) : ShapesOutcome
+}
+
 /** Implemented by the vision core; the server only sees this. */
 interface Scanner {
     fun scan(shot: Shot, calib: Calib, options: ScanOptions = ScanOptions()): ScanOutcome
@@ -42,4 +51,7 @@ interface Scanner {
 
     /** Measures an ID-1 card lying on the screen layout [layout] (built at 0.1 mm/px so one rectified pixel is one screen pixel). */
     fun measureCard(shot: Shot, calib: Calib, layout: Layout): CardOutcome
+
+    /** Measures known test shapes drawn on the screen with the normal part pipeline (edge handling included). */
+    fun measureShapes(shot: Shot, calib: Calib, layout: Layout, cells: List<ShapeCell>): ShapesOutcome
 }

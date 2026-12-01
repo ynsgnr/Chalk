@@ -28,6 +28,23 @@ class ChalkScanner(private val newId: () -> String = { "scan" }) : Scanner {
         ScanOutcome.Failed(e.fault)
     }
 
+    override fun measureShapes(shot: Shot, calib: Calib, layout: Layout, cells: List<ShapeCell>): ShapesOutcome = try {
+        Scope().use { s ->
+            val rz = rectify(s, shot, calib, layout)
+            settingsDiff(shot.settings, calib.settings)?.let { throw settings(it) }
+            ShapesOutcome.Ok(cells.map { c ->
+                val sub = Layout(layout.name, layout.widthMm, layout.heightMm, layout.markers, c.windowMm)
+                try {
+                    val part = Segment.find(rz.rect, false, sub)
+                    if (c.hole) part.holes.maxByOrNull { Segment.polyArea(it.pts) }?.let { h -> h.circle?.let { 2 * it.r } ?: (2 * Math.sqrt(Segment.polyArea(h.pts) / Math.PI)) }
+                    else part.outer.circle?.let { 2 * it.r } ?: (2 * Math.sqrt(part.areaMm2 / Math.PI))
+                } catch (e: FaultException) { null }
+            })
+        }
+    } catch (e: FaultException) {
+        ShapesOutcome.Failed(e.fault)
+    }
+
     override fun measureCard(shot: Shot, calib: Calib, layout: Layout): CardOutcome = try {
         Scope().use { s ->
             val rz = rectify(s, shot, calib, layout)

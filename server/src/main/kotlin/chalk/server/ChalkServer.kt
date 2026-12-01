@@ -126,6 +126,7 @@ private class ChalkApp(
         post("/layout") { saveLayout() }
         put("/layout/scale") { saveScale() }
         post("/layout/scale/card") { scaleFromCard() }
+        post("/layout/selfcheck") { selfCheck() }
         delete("/layout") { store.deleteLayout(); call.respond(HttpStatusCode.NoContent) }
         delete("/calib/frames") { store.clearFrames(); call.respond(HttpStatusCode.NoContent) }
         post("/calib/frame") { calibFrame() }
@@ -241,7 +242,7 @@ private class ChalkApp(
             put("markersSeen", JsonArray((seen ?: emptySet()).sorted().map { JsonPrimitive(it) }))
             put("settingsLocked", calib != null && calib.settings == camera.settings)
             put("tablet", buildJsonObject { put("mode", tabletMode); put("connected", System.currentTimeMillis() - tabletSeenMs < 5000) })
-            put("layout", store.layout()?.let { l -> buildJsonObject { put("name", l["name"]!!); put("canvasPx", l["canvasPx"]!!); put("mmPerPx", store.scale()?.get("mmPerPx") ?: JsonNull); put("scaleSource", store.scale()?.get("source") ?: JsonNull) } } ?: JsonNull)
+            put("layout", store.layout()?.let { l -> buildJsonObject { put("name", l["name"]!!); put("canvasPx", l["canvasPx"]!!); put("mmPerPx", store.scale()?.get("mmPerPx") ?: JsonNull); put("scaleSource", store.scale()?.get("source") ?: JsonNull); put("shapes", (store.layout()?.get("shapes") as? JsonArray)?.isNotEmpty() == true) } } ?: JsonNull)
             put("lastScan", last?.let { buildJsonObject { put("id", it.first); put("timeMs", it.second) } } ?: JsonNull)
             put("device", buildJsonObject { put("batteryPct", d.batteryPct); put("tempC", d.tempC); put("url", d.url) })
             put("updatedMs", now)
@@ -302,7 +303,7 @@ private class ChalkApp(
 
     private suspend fun RoutingContext.setTabletMode() {
         val m = try { Json.parseToJsonElement(call.receiveText()).jsonObject["mode"]?.jsonPrimitive?.contentOrNull } catch (e: Exception) { null }
-        if (m != "markers" && m != "board") return fail(HttpStatusCode.BadRequest, Fault("bad_mode", "Mode must be markers or board", "choose one of them"))
+        if (m != "markers" && m != "board" && m != "shapes") return fail(HttpStatusCode.BadRequest, Fault("bad_mode", "Mode must be markers, board or shapes", "choose one of them"))
         tabletMode = m
         call.respond(HttpStatusCode.NoContent)
     }
@@ -343,6 +344,50 @@ private class ChalkApp(
                 put("lengthPx", l); put("widthPx", w); put("timeMs", System.currentTimeMillis())
             })
             json(buildJsonObject { put("mmPerPx", fit.mmPerPx); put("edgeBiasMm", fit.edgeBiasMm); put("lengthPx", l); put("widthPx", w); put("spreadPx", spreadPx) })
+        } finally { busy.unlock() }
+    }
+
+    /**
+     * Known-shape check: the tablet draws discs and bright holes with exact pixel sizes; three shots are measured with the part
+     * pipeline and compared with the drawn sizes (drawn px x the screen's mm per px). Needs the pattern in shapes mode and the scale.
+     */
+    private suspend fun RoutingContext.selfCheck() {
+        val calib = store.calib() ?: return gate(Fault("calib_missing", "Not calibrated", "calibrate in Setup"), false)
+        val l = store.layout()
+        val shapes = (l?.get("shapes") as? JsonArray)?.map { it.jsonObject }.orEmpty()
+        if (shapes.isEmpty()) return fail(HttpStatusCode.UnprocessableEntity, Fault("shapes_missing", "Test shapes are not on the tablet", "press Show test shapes and clear the screen"))
+        val mm = store.scale()?.get("mmPerPx")?.jsonPrimitive?.doubleOrNull
+            ?: return fail(HttpStatusCode.UnprocessableEntity, Fault("scale_missing", "Screen scale not calibrated", "calibrate the screen scale in Setup"))
+        val layout = screenLayout(mm)!!
+        val cells = shapes.map { sh ->
+            val cx = sh["cxPx"]!!.jsonPrimitive.double; val cy = sh["cyPx"]!!.jsonPrimitive.double; val half = sh["windowHalfPx"]!!.jsonPrimitive.double
+            ShapeCell(sh["kind"]!!.jsonPrimitive.content == "hole", listOf((cx - half) * mm, (cy - half) * mm, (cx + half) * mm, (cy + half) * mm))
+        }
+        if (!busy.tryLock()) return fail(HttpStatusCode.Conflict, Fault("busy", "Camera is busy", "try again in a moment"))
+        try {
+            val runs = ArrayList<List<Double?>>()
+            repeat(3) {
+                val shot = camera.capture()
+                if (calib.settings != shot.settings) return fail(HttpStatusCode.UnprocessableEntity, settingsFault(calib.settings))
+                when (val r = scanner.measureShapes(shot, calib, layout, cells)) {
+                    is ShapesOutcome.Failed -> return fail(HttpStatusCode.UnprocessableEntity, r.fault)
+                    is ShapesOutcome.Ok -> runs += r.diametersMm
+                }
+            }
+            json(buildJsonObject {
+                put("mmPerPx", mm)
+                put("rows", buildJsonArray {
+                    shapes.forEachIndexed { i, sh ->
+                        val vals = runs.mapNotNull { it[i] }
+                        val drawnMm = sh["dPx"]!!.jsonPrimitive.double * mm
+                        add(buildJsonObject {
+                            put("kind", sh["kind"]!!); put("drawnPx", sh["dPx"]!!); put("drawnMm", drawnMm)
+                            if (vals.isEmpty()) { put("measuredMm", JsonNull); put("diffMm", JsonNull) }
+                            else { val m = vals.average(); put("measuredMm", m); put("diffMm", m - drawnMm); put("spreadMm", vals.max() - vals.min()) }
+                        })
+                    }
+                })
+            })
         } finally { busy.unlock() }
     }
 

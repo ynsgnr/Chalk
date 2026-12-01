@@ -1,6 +1,6 @@
 document.addEventListener('alpine:init', () => {
   Alpine.data('setup', () => ({
-    scaleBusy: false, scaleResult: {},
+    scaleBusy: false, scaleResult: {}, checkBusy: false, check: [],
     n: 0, goal: 30, rejected: 0, last: '', running: false, solving: false, result: {}, msg: '',
     step: Number(new URLSearchParams(location.search).get('step')) || 3000,
     get s() { return this.$store.s; },
@@ -42,6 +42,20 @@ document.addEventListener('alpine:init', () => {
     async tabletMode(m) {
       await fetch('/tablet/mode', { method: 'PUT', body: JSON.stringify({ mode: m }) });
       await this.s.refresh(true);
+    },
+    async selfCheck() {
+      if (this.checkBusy) return;
+      this.checkBusy = true; this.check = []; this.scaleResult = {};
+      try {
+        const r = await fetch('/layout/selfcheck', { method: 'POST' }), d = await r.json();
+        if (!r.ok) this.scaleResult = { ok: false, text: '■ ' + d.message + ': ' + d.action };
+        else this.check = d.rows.map((x, i) => ({
+          key: i, label: (x.kind === 'disc' ? 'Dark disc ' : 'Bright hole ') + x.drawnPx + ' px',
+          drawn: x.drawnMm.toFixed(3) + ' mm', measured: x.measuredMm === null ? 'not found' : x.measuredMm.toFixed(3) + ' mm',
+          diff: x.diffMm === null ? '' : (x.diffMm > 0 ? '+' : '') + x.diffMm.toFixed(3) + ' mm',
+        }));
+      } catch (e) { this.scaleResult = { ok: false, text: '■ No answer from the phone: check the Wi-Fi' }; }
+      this.checkBusy = false;
     },
     async calibScale() {
       if (this.scaleBusy) return;

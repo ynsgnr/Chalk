@@ -47,6 +47,9 @@ class FakeScanner : Scanner {
     @Volatile var lastLayout = ""
     @Volatile var card: CardOutcome = CardOutcome.Ok(839.3, 529.0)
     override fun measureCard(shot: Shot, calib: Calib, layout: Layout): CardOutcome = card
+    @Volatile var shapeBiasMm = 0.0   // dark shapes read this much too small, bright holes this much too big
+    override fun measureShapes(shot: Shot, calib: Calib, layout: Layout, cells: List<ShapeCell>): ShapesOutcome =
+        ShapesOutcome.Ok(cells.map { c -> 4.0 + if (c.hole) shapeBiasMm else -shapeBiasMm })
 
     override fun scan(shot: Shot, calib: Calib, options: ScanOptions): ScanOutcome {
         lastHeight = options.partHeightMm; lastBacklit = options.backlit; lastLayout = options.layout.name

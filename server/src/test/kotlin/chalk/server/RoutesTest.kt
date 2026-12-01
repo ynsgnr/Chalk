@@ -148,6 +148,23 @@ class RoutesTest {
         assertEquals(204, call("PUT", "/tablet/mode", """{"mode":"markers"}""").statusCode())
     }
 
+    @Test fun selfCheckComparesDrawnAndMeasuredShapes() {
+        calibrate()
+        assertEquals("shapes_missing", json(call("POST", "/layout/selfcheck")).jsonObject["code"]!!.jsonPrimitive.content)
+        val cells = """[{"kind":"disc","cxPx":400,"cyPx":300,"dPx":40,"windowHalfPx":240},{"kind":"hole","cxPx":400,"cyPx":700,"dPx":50,"windowHalfPx":240}]"""
+        call("POST", "/layout", layoutJson().dropLast(1) + ""","shapes":$cells}""")
+        assertEquals("scale_missing", json(call("POST", "/layout/selfcheck")).jsonObject["code"]!!.jsonPrimitive.content)
+        call("PUT", "/layout/scale", """{"mmPerPx":0.1}""")
+        assertEquals(true, json(call("GET", "/status")).jsonObject["layout"]!!.jsonObject["shapes"]!!.jsonPrimitive.boolean)
+        scanner.shapeBiasMm = 0.1
+        val rows = json(call("POST", "/layout/selfcheck")).jsonObject["rows"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(2, rows.size)
+        assertEquals(4.0, rows[0]["drawnMm"]!!.jsonPrimitive.double, 1e-9)      // 40 px at 0.1 mm
+        assertEquals(-0.1 + 0.0, rows[0]["diffMm"]!!.jsonPrimitive.double, 1e-9) // fake: disc 3.9 vs drawn 4.0
+        assertEquals(5.0, rows[1]["drawnMm"]!!.jsonPrimitive.double, 1e-9)
+        assertEquals(-0.9, rows[1]["diffMm"]!!.jsonPrimitive.double, 1e-9)      // fake hole 4.1 vs drawn 5.0
+    }
+
     @Test fun calibrationThenOkChip() {
         calibrate()
         val s = json(call("GET", "/status")).jsonObject

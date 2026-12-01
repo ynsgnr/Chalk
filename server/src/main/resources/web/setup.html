@@ -55,6 +55,11 @@
     <p class="dim hint" x-show="$store.s.layout" x-cloak>Lay a bank card flat in the middle of the lit area, square to the screen, hands away. Three shots are measured between its straight edges.</p>
     <div class="alert" :class="scaleResult.ok ? 'ok' : 'warn'" role="alert" x-show="scaleResult.text" x-cloak><b id="scale-result" x-text="scaleResult.text"></b></div>
   </section>
+  <section class="block" aria-labelledby="edge-h">
+    <h3 id="edge-h">Edge compensation</h3>
+    <label class="row"><span>Per edge</span><span class="num"><input type="number" id="edge" min="0" max="0.5" step="0.01" inputmode="decimal" x-model.number="edge" @change="saveEdge()" aria-label="Edge compensation in mm per edge" style="width: 6rem"> mm</span></label>
+    <p class="dim hint">Dark parts read this much too small on each edge and bright holes too big. 0 shows the raw edge. Fitted on ground drill-bit shanks.</p>
+  </section>
   <details :open="$store.s.attention">
     <summary x-text="$store.s.attention ? 'Device & server' : 'Device & server (all fine)'">Device &amp; server</summary>
     <div class="block">

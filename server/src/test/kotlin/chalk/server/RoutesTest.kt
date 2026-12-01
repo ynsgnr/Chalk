@@ -165,6 +165,16 @@ class RoutesTest {
         assertEquals(-0.9, rows[1]["diffMm"]!!.jsonPrimitive.double, 1e-9)      // fake hole 4.1 vs drawn 5.0
     }
 
+    @Test fun edgeCompensationDefaultsAndIsPassedToTheScanner() {
+        calibrate()
+        assertEquals(0.10, json(call("GET", "/settings/edge")).jsonObject["mm"]!!.jsonPrimitive.double, 1e-9)
+        call("POST", "/scan"); assertEquals(0.10, scanner.lastEdge, 1e-9)
+        assertEquals(400, call("PUT", "/settings/edge", """{"mm":0.9}""").statusCode())
+        assertEquals(204, call("PUT", "/settings/edge", """{"mm":0.06}""").statusCode())
+        call("POST", "/scan"); assertEquals(0.06, scanner.lastEdge, 1e-9)
+        assertEquals(0.06, json(call("GET", "/status")).jsonObject["edgeOffsetMm"]!!.jsonPrimitive.double, 1e-9)
+    }
+
     @Test fun calibrationThenOkChip() {
         calibrate()
         val s = json(call("GET", "/status")).jsonObject

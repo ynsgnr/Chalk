@@ -21,3 +21,9 @@
 - First fit: RMS 0.78 px > 0.7 limit. The server answered 500 (core fault not mapped): fixed, now 422.
 - Solver now drops the worst-fitting eighth and refits (never below 20 frames) and fixes K3. On the phone: RMS 0.661 px, 27 frames used.
 - calib.json holds matrix, distortion (k1 k2 p1 p2), rms, frames and the capture settings; a scan whose settings differ is rejected ("Focus changed since calibration").
+
+## Edge compensation (dark outlines read small, holes read big)
+- Five ground wood-bit shanks (caliper 3.893 / 4.963 / 5.933 / 7.860 / 9.897 mm, three readings each within 0.01), tablet layout, height d/2: scan - caliper = -0.10 / -0.24 / -0.28 / -0.28 / -0.22 mm, mean -0.224, no clear size trend (not a scale error).
+- Offset sweep on the same photos (mm per edge -> mean error): 0.00 -> -0.224, 0.05 -> -0.125, 0.08 -> -0.065, 0.10 -> -0.025, 0.12 -> +0.014. Held out: M3/M6 nut flats (caliper 5.37 / 9.85, standard thickness applied) -0.21/-0.18 raw -> -0.006/+0.018 at 0.10.
+- Default 0.10 mm per edge (`/settings/edge`, Setup > Edge compensation). Consistent with the screen self-check (dark -0.2, bright +0.13 to +0.2 in diameter).
+- Not explained by it: the riser frame's outer width (+0.26) and one early washer scan (-0.04). Threaded nut bores read +0.3 to +0.5 on top (glare off shiny threads): not a fair hole reference.

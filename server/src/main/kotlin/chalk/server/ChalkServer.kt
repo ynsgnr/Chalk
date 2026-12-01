@@ -124,6 +124,12 @@ private class ChalkApp(
         put("/tablet/mode") { setTabletMode() }
         get("/layout") { store.layout()?.let { json(it) } ?: notFound() }
         post("/layout") { saveLayout() }
+        get("/settings/edge") { json(buildJsonObject { put("mm", store.edgeOffsetMm()) }) }
+        put("/settings/edge") {
+            val mm = try { Json.parseToJsonElement(call.receiveText()).jsonObject["mm"]?.jsonPrimitive?.doubleOrNull } catch (e: Exception) { null }
+            if (mm == null || mm !in 0.0..0.5) fail(HttpStatusCode.BadRequest, Fault("bad_edge", "Edge compensation must be 0 to 0.5 mm", "enter mm per edge"))
+            else { store.saveEdgeOffset(mm); call.respond(HttpStatusCode.NoContent) }
+        }
         put("/layout/scale") { saveScale() }
         post("/layout/scale/card") { scaleFromCard() }
         post("/layout/selfcheck") { selfCheck() }
@@ -241,6 +247,7 @@ private class ChalkApp(
             put("boardCorners", boardCorners)
             put("markersSeen", JsonArray((seen ?: emptySet()).sorted().map { JsonPrimitive(it) }))
             put("settingsLocked", calib != null && calib.settings == camera.settings)
+            put("edgeOffsetMm", store.edgeOffsetMm())
             put("tablet", buildJsonObject { put("mode", tabletMode); put("connected", System.currentTimeMillis() - tabletSeenMs < 5000) })
             put("layout", store.layout()?.let { l -> buildJsonObject { put("name", l["name"]!!); put("canvasPx", l["canvasPx"]!!); put("mmPerPx", store.scale()?.get("mmPerPx") ?: JsonNull); put("scaleSource", store.scale()?.get("source") ?: JsonNull); put("shapes", (store.layout()?.get("shapes") as? JsonArray)?.isNotEmpty() == true) } } ?: JsonNull)
             put("lastScan", last?.let { buildJsonObject { put("id", it.first); put("timeMs", it.second) } } ?: JsonNull)
@@ -269,7 +276,7 @@ private class ChalkApp(
                     else Fault("scale_missing", "Screen scale not calibrated", "calibrate the screen scale in Setup"), false)
                 backlit = true   // the lit screen is the working area
             }
-            when (val r = scanner.scan(shot, calib, ScanOptions(height, backlit, layout))) {
+            when (val r = scanner.scan(shot, calib, ScanOptions(height, backlit, layout, store.edgeOffsetMm()))) {
                 is ScanOutcome.Failed -> gate(r.fault, r.fault.code.startsWith("residual"))
                 is ScanOutcome.Ok -> if (r.residualMm > MAX_RESIDUAL_MM) {
                     gate(Fault("residual", String.format(Locale.ROOT, "Residual %.2f mm > %.2f limit", r.residualMm, MAX_RESIDUAL_MM),

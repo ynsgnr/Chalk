@@ -218,6 +218,19 @@ class ScannerTest {
         }
     }
 
+    /** The edge offset moves every boundary toward the bright side: a dark part grows by 2 x offset, its holes shrink by 2 x offset. */
+    @Test fun edgeOffsetGrowsPartsAndShrinksHoles() {
+        fun dims(edge: Double): Triple<Double, Double, Double> {
+            val r = scanner.scan(Shot(good, Synth.settings, 0), Synth.calib, ScanOptions(edgeOffsetMm = edge))
+            assertIs<ScanOutcome.Ok>(r, (r as? ScanOutcome.Failed)?.fault?.message)
+            val m = String(r.files.getValue("measurements.json"))
+            fun num(k: String) = Regex("\"$k\":([0-9.]+)").find(m)!!.groupValues[1].toDouble()
+            return Triple(num("widthMm"), num("heightMm"), Regex("\"dMm\":([0-9.]+)").find(m)!!.groupValues[1].toDouble())
+        }
+        val raw = dims(0.0); val comp = dims(0.1)
+        assertEquals(0.2, comp.first - raw.first, 0.03); assertEquals(0.2, comp.second - raw.second, 0.03); assertEquals(-0.2, comp.third - raw.third, 0.03)
+    }
+
     @Test fun rectangleAndHoles() {
         val r = ok(good)
         assertTrue(r.residualMm < 0.3, "residual ${r.residualMm}")

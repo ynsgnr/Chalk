@@ -44,7 +44,7 @@ object Segment {
     private const val MIN_FREE_HOLE_MM2 = 8.0  // holes that are not round (slots, cut-outs) must be at least this big: smaller ones are silkscreen, pads, specks
 
     /** Finds the largest part on the rectified sheet, ignoring marker areas and the check-bar strip. Throws FaultException. */
-    fun find(rect: Mat, backlit: Boolean = false, layout: Layout = Layout.A4): Part = Scope().use { s ->
+    fun find(rect: Mat, backlit: Boolean = false, layout: Layout = Layout.A4, edgeOffsetMm: Double = 0.0): Part = Scope().use { s ->
         val gray = s(Mat())
         Imgproc.cvtColor(rect, gray, Imgproc.COLOR_BGR2GRAY)
         Imgproc.GaussianBlur(gray, gray, Size(5.0, 5.0), 0.0)
@@ -77,10 +77,10 @@ object Segment {
             if (touchesBorder(s, roi, contours[best]))
                 throw FaultException(Fault("part_touches_border", "Part touches the edge of the usable area", "move the part inside the markers"))
 
-            val outer = toShape(contours[best], HALF_PX_MM)
+            val outer = toShape(contours[best], HALF_PX_MM + edgeOffsetMm)
             val holes = contours.indices
                 .filter { hier.get(0, it)[3].toInt() == best && Imgproc.contourArea(contours[it]) >= MIN_HOLE_MM2 * px2 }
-                .map { toShape(contours[it], -HALF_PX_MM) }
+                .map { toShape(contours[it], -(HALF_PX_MM + edgeOffsetMm)) }
                 .filter { it.circle != null || polyArea(it.pts) >= MIN_FREE_HOLE_MM2 }
             val xs = outer.pts.map { it.first }
             val ys = outer.pts.map { it.second }

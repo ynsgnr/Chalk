@@ -175,6 +175,21 @@ class RoutesTest {
         assertEquals(0.06, json(call("GET", "/status")).jsonObject["edgeOffsetMm"]!!.jsonPrimitive.double, 1e-9)
     }
 
+    @Test fun aResidualSpikeIsRetriedButNotMoreThanTwice() {
+        calibrate()
+        scanner.scanCalls.set(0); scanner.residualFailuresLeft = 2
+        val ok = call("POST", "/scan"); assertEquals(200, ok.statusCode()); assertEquals(3, scanner.scanCalls.get())     // two spikes, third photo passes
+        val id = json(ok).jsonObject["id"]!!.jsonPrimitive.content
+        assertEquals(3, json(call("GET", "/scans/$id/meta.json")).jsonObject["tries"]!!.jsonPrimitive.int)
+        scanner.scanCalls.set(0); scanner.residualFailuresLeft = 5
+        val bad = call("POST", "/scan"); assertEquals(422, bad.statusCode()); assertEquals(3, scanner.scanCalls.get())     // gives up after 3 photos
+        assertEquals("residual_high", json(bad).jsonObject["code"]!!.jsonPrimitive.content)
+        scanner.residualFailuresLeft = 0
+        scanner.missing = setOf(46); scanner.scanCalls.set(0)
+        call("POST", "/scan"); assertEquals(0, scanner.scanCalls.get())   // a missing marker is not retried
+        scanner.missing = emptySet()
+    }
+
     @Test fun calibrationThenOkChip() {
         calibrate()
         val s = json(call("GET", "/status")).jsonObject

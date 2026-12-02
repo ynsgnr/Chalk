@@ -35,6 +35,7 @@ object Segment {
     private const val UP = 2              // contour tracing at 2x resolution
     private const val HALF_PX_MM = 0.5 / UP / Sheet.PPM   // boundary pixels sit this far inside the true edge
     private const val SCREEN_MARGIN_MM = 4.0 // keep this far inside the lit screen
+    private const val MIN_CONTRAST_FRACTION = 0.2 // a part differs from its surface by at least this fraction of the surface level
     private const val MIN_THRESHOLD = 8.0 // gray levels above the paper surface: below this it is noise or shading
     private const val EDGE_FRACTION = 0.5 // threshold = this fraction of the part contrast (95th percentile), at least MIN_THRESHOLD
     private const val CIRCLE_RMS_MM = 0.06   // a contour is a circle if its RMS distance from the fitted circle is at most this
@@ -53,7 +54,8 @@ object Segment {
         val (diff, sigma) = backgroundDiff(s, gray, roi, layout)
         val masked = s(Mat())
         Core.bitwise_and(diff, roi, masked)   // 255-mask AND keeps the value; outside the ROI it is 0
-        val thr = threshold(masked, maxOf(MIN_THRESHOLD, 6 * sigma)) ?: throw missing()
+        val level = surfaceLevel(gray, roi)
+        val thr = threshold(masked, maxOf(MIN_THRESHOLD, 6 * sigma), MIN_CONTRAST_FRACTION * level) ?: throw missing()
         val big = s(Mat())
         Imgproc.resize(masked, big, Size(), UP.toDouble(), UP.toDouble(), Imgproc.INTER_CUBIC)
         val mask = s(Mat())
@@ -241,7 +243,7 @@ object Segment {
      * Threshold for the part mask: [EDGE_FRACTION] of the part contrast (95th percentile of the pixels above [floor]),
      * never below [floor]. Null if fewer than [MIN_AREA_MM2] of pixels are above the floor (nothing on the sheet).
      */
-    private fun threshold(masked: Mat, floor: Double): Double? {
+    private fun threshold(masked: Mat, floor: Double, minContrast: Double): Double? {
         val data = ByteArray((masked.total()).toInt()).also { masked.get(0, 0, it) }
         val hist = IntArray(256)
         var n = 0
@@ -249,7 +251,19 @@ object Segment {
         if (n < MIN_AREA_MM2 * Sheet.PPM * Sheet.PPM) return null
         var acc = 0; var p95 = 0
         for (v in 0..255) { acc += hist[v]; if (acc >= 0.95 * n) { p95 = v; break } }
+        if (p95 < minContrast) return null   // a stain, a dust spot or a lens smudge: not a part
         return maxOf(floor, EDGE_FRACTION * p95)
+    }
+
+    /** Median gray level of the usable area: the surface the part lies on. */
+    private fun surfaceLevel(gray: Mat, roi: Mat): Double {
+        val data = ByteArray(gray.total().toInt()).also { gray.get(0, 0, it) }
+        val inRoi = ByteArray(data.size).also { roi.get(0, 0, it) }
+        val hist = IntArray(256); var n = 0
+        for (i in data.indices) if (inRoi[i].toInt() != 0) { hist[data[i].toInt() and 0xFF]++; n++ }
+        var acc = 0; var med = 0
+        while (med < 255 && acc + hist[med] < n / 2) { acc += hist[med]; med++ }
+        return med.toDouble()
     }
 
     internal fun roiMask(size: Size, layout: Layout): Mat {

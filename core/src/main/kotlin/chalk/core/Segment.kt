@@ -173,7 +173,10 @@ object Segment {
         val inRoi = ByteArray(w * h).also { roiS.get(0, 0, it) }.map { it.toInt() != 0 }
         fun basis(i: Int): DoubleArray {
             val x = (i % w - w / 2.0) / (w / 2.0); val y = (i / w - h / 2.0) / (h / 2.0)
-            return doubleArrayOf(1.0, x, y, x * x, x * y, y * y)
+            // 2-D polynomial of degree 4: screens and lamps fall off toward the edges faster than a quadratic follows
+            val t = ArrayList<Double>(NB)
+            for (dx in 0..4) for (dy in 0..4 - dx) t += Math.pow(x, dx.toDouble()) * Math.pow(y, dy.toDouble())
+            return t.toDoubleArray()
         }
         // Seed with the median level of the usable area (the paper, if the part covers under half of it): the most
         // common level would be a big dark part, because falloff spreads the paper over many gray levels.
@@ -185,13 +188,13 @@ object Segment {
         while (mode < 255 && acc + hist[mode] < total / 2) { acc += hist[mode]; mode++ }
         val band = 0.35 * mode + 10
         var use = v.indices.map { inRoi[it] && abs((v[it].toInt() and 0xFF) - mode) < band }
-        var coef = DoubleArray(6)
+        var coef = DoubleArray(NB)
         var sigma = 0.0
         repeat(6) {
-            val a = Array(6) { DoubleArray(6) }; val b = DoubleArray(6)
+            val a = Array(NB) { DoubleArray(NB) }; val b = DoubleArray(NB)
             for (i in v.indices) if (use[i]) {
                 val f = basis(i); val z = (v[i].toInt() and 0xFF).toDouble()
-                for (r in 0 until 6) { b[r] += f[r] * z; for (c in 0 until 6) a[r][c] += f[r] * f[c] }
+                for (r in 0 until NB) { b[r] += f[r] * z; for (c in 0 until NB) a[r][c] += f[r] * f[c] }
             }
             coef = solve(a, b)
             val res = DoubleArray(v.size) { i -> (v[i].toInt() and 0xFF) - basis(i).zip(coef).sumOf { (f, c) -> f * c } }
@@ -210,7 +213,9 @@ object Segment {
         return Pair(d8.clone(), sigma)
     }
 
-    /** Gauss elimination with partial pivoting for the 6x6 normal equations. */
+    private const val NB = 15   // terms of a degree-4 polynomial in x and y
+
+    /** Gauss elimination with partial pivoting for the normal equations. */
     private fun solve(a: Array<DoubleArray>, b: DoubleArray): DoubleArray {
         val n = b.size
         for (c in 0 until n) {

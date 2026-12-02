@@ -118,7 +118,7 @@ class ScannerTest {
     @Test fun markersOnATabletScreen() {
         val cell = 51.0; val side = 6 * cell; val m = cell; val w = 1440.0; val h = 2304.0
         fun c(x: Double, y: Double) = listOf(x to y, x + side to y, x + side to y + side, x to y + side)
-        val layout = Layout.screen("tablet", 1440 to 2304, mapOf(44 to c(m, m), 45 to c(w - m - side, m), 46 to c(w - m - side, h - m - side), 47 to c(m, h - m - side)), 0.1019)
+        val layout = Layout.screen("tablet", 1440 to 2304, mapOf(44 to c(m, m), 45 to c(w - m - side, m), 46 to c(w - m - side, h - m - side), 47 to c(m, h - m - side)), 0.1019, 0.0)
         assertEquals(146.7, layout.widthMm, 0.05)
         val jpeg = Synth.jpeg(Synth.photo(Synth.tabletScreen(layout), scale = 0.6))
         val r = scanner.scan(Shot(jpeg, Synth.settings, 0), Synth.calib, ScanOptions(backlit = true, layout = layout))
@@ -143,7 +143,7 @@ class ScannerTest {
     private fun tabletLayout(mmPerPx: Double): Layout {
         val cell = 51.0; val side = 6 * cell; val m = cell; val w = 1440.0; val h = 2304.0
         fun c(x: Double, y: Double) = listOf(x to y, x + side to y, x + side to y + side, x to y + side)
-        return Layout.screen("tablet", 1440 to 2304, mapOf(44 to c(m, m), 45 to c(w - m - side, m), 46 to c(w - m - side, h - m - side), 47 to c(m, h - m - side)), mmPerPx)
+        return Layout.screen("tablet", 1440 to 2304, mapOf(44 to c(m, m), 45 to c(w - m - side, m), 46 to c(w - m - side, h - m - side), 47 to c(m, h - m - side)), mmPerPx, 0.0)
     }
 
     /** A card on the screen, turned 3 degrees: measured between its straight edges (corners are rounded), giving the pixel pitch. */
@@ -229,6 +229,32 @@ class ScannerTest {
         }
         val raw = dims(0.0); val comp = dims(0.1)
         assertEquals(0.2, comp.first - raw.first, 0.03); assertEquals(0.2, comp.second - raw.second, 0.03); assertEquals(-0.2, comp.third - raw.third, 0.03)
+    }
+
+    /** A screen with strong brightness falloff toward its edges and nothing on it must not report its dark edges as a part. */
+    @Test fun emptyScreenWithStrongFalloffHasNoPart() {
+        val layout = tabletLayout(0.1019)
+        val screen = Synth.tabletScreen(layout, part = false)
+        val f = org.opencv.core.Mat(); screen.convertTo(f, org.opencv.core.CvType.CV_32FC3)
+        val g = org.opencv.core.Mat(screen.rows(), screen.cols(), org.opencv.core.CvType.CV_32F)
+        val cx = screen.cols() / 2.0; val cy = screen.rows() / 2.0; val rmax = Math.hypot(cx, cy)
+        g.put(0, 0, FloatArray(screen.rows() * screen.cols()) { i ->
+            val r = Math.hypot(i % screen.cols() - cx, i / screen.cols() - cy) / rmax
+            (1.0 - 0.8 * Math.pow(r, 5.0)).toFloat()    // flat in the middle, fast drop near the edges: not a quadratic
+        })
+        val ch = ArrayList<org.opencv.core.Mat>(); org.opencv.core.Core.split(f, ch)
+        ch.forEach { org.opencv.core.Core.multiply(it, g, it) }
+        org.opencv.core.Core.merge(ch, f)
+        val dim = org.opencv.core.Mat(); f.convertTo(dim, org.opencv.core.CvType.CV_8UC3)
+        val r = scanner.scan(Shot(Synth.jpeg(Synth.photo(dim, scale = 0.6)), Synth.settings, 0), Synth.calib, ScanOptions(layout = layout))
+        assertEquals("part_missing", (r as ScanOutcome.Failed).fault.code)
+    }
+
+    @Test fun screenMarkersAreInsetByTheBleed() {
+        val l = Layout.screen("t", 1000 to 1000, mapOf(44 to listOf(0.0 to 0.0, 100.0 to 0.0, 100.0 to 100.0, 0.0 to 100.0)), 0.1)
+        val c = l.corners(44)
+        assertEquals(0.08, c[0].first, 1e-9); assertEquals(0.08, c[0].second, 1e-9)           // TL moves right and down
+        assertEquals(10.0 - 0.08, c[2].first, 1e-9); assertEquals(10.0 - 0.08, c[2].second, 1e-9)   // BR moves left and up
     }
 
     @Test fun rectangleAndHoles() {

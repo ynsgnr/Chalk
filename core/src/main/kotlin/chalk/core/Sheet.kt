@@ -43,9 +43,19 @@ class Layout(val name: String, val widthMm: Double, val heightMm: Double, val ma
         val A4 = Layout("A4", Sheet.W_MM, Sheet.H_MM, NAMES.keys.associateWith { Sheet.corners(it) }, listOf(3.0, 3.0, Sheet.W_MM - 3, 278.0))
 
         /** Markers drawn on a screen: [markersPx] are corner pixels (TL, TR, BR, BL), [mmPerPx] the panel's pixel pitch. */
-        fun screen(name: String, canvasPx: Pair<Int, Int>, markersPx: Map<Int, List<Pair<Double, Double>>>, mmPerPx: Double): Layout {
+        /**
+         * Light bleeds over the black cells of a screen marker, so each detected marker edge sits about [MARKER_INSET_MM] inside the drawn
+         * one. The layout markers are shrunk by that much per edge so the detected corners match them (0.07 to 0.10 cut the residual by a third).
+         */
+        const val MARKER_INSET_MM = 0.08
+
+        fun screen(name: String, canvasPx: Pair<Int, Int>, markersPx: Map<Int, List<Pair<Double, Double>>>, mmPerPx: Double, insetMm: Double = MARKER_INSET_MM): Layout {
             val w = canvasPx.first * mmPerPx; val h = canvasPx.second * mmPerPx
-            return Layout(name, w, h, markersPx.mapValues { (_, c) -> c.map { (x, y) -> x * mmPerPx to y * mmPerPx } }, listOf(3.0, 3.0, w - 3, h - 3))
+            fun inset(c: List<Pair<Double, Double>>): List<Pair<Double, Double>> {   // corners TL, TR, BR, BL move toward the centre
+                val cx = c.sumOf { it.first } / 4; val cy = c.sumOf { it.second } / 4
+                return c.map { (x, y) -> (x * mmPerPx + if (x < cx) insetMm else -insetMm) to (y * mmPerPx + if (y < cy) insetMm else -insetMm) }
+            }
+            return Layout(name, w, h, markersPx.mapValues { (_, c) -> inset(c) }, listOf(3.0, 3.0, w - 3, h - 3))
         }
     }
 }

@@ -257,6 +257,23 @@ class ScannerTest {
         assertEquals(10.0 - 0.08, c[2].first, 1e-9); assertEquals(10.0 - 0.08, c[2].second, 1e-9)   // BR moves left and up
     }
 
+    /** A smudge on the lens (8 % darker, 13 mm wide, fixed in the picture) on an empty screen is not a part. */
+    @Test fun lensSmudgeOnAnEmptyScreenIsNotAPart() {
+        val layout = tabletLayout(0.1019)
+        val screen = Synth.tabletScreen(layout, part = false)
+        val o = screen.clone()
+        org.opencv.imgproc.Imgproc.circle(o, org.opencv.core.Point(Synth.mm(95.0).toDouble(), Synth.mm(45.0).toDouble()), Synth.mm(6.5), org.opencv.core.Scalar(0.0, 0.0, 0.0), -1)
+        org.opencv.core.Core.addWeighted(screen, 0.92, o, 0.08, 0.0, screen)   // 8 % darker disc, like the real smudge
+        val r = scanner.scan(Shot(Synth.jpeg(Synth.photo(screen, scale = 0.6)), Synth.settings, 0), Synth.calib, ScanOptions(layout = layout))
+        assertEquals("part_missing", (r as ScanOutcome.Failed).fault.code)
+        // a real part next to it is still found
+        val withPart = Synth.tabletScreen(layout, part = true)
+        val o2 = withPart.clone()
+        org.opencv.imgproc.Imgproc.circle(o2, org.opencv.core.Point(Synth.mm(95.0).toDouble(), Synth.mm(45.0).toDouble()), Synth.mm(6.5), org.opencv.core.Scalar(0.0, 0.0, 0.0), -1)
+        org.opencv.core.Core.addWeighted(withPart, 0.92, o2, 0.08, 0.0, withPart)
+        assertIs<ScanOutcome.Ok>(scanner.scan(Shot(Synth.jpeg(Synth.photo(withPart, scale = 0.6)), Synth.settings, 0), Synth.calib, ScanOptions(backlit = true, layout = layout)))
+    }
+
     @Test fun rectangleAndHoles() {
         val r = ok(good)
         assertTrue(r.residualMm < 0.3, "residual ${r.residualMm}")

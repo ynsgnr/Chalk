@@ -32,6 +32,7 @@ interface Calibrator {
 }
 
 const val MAX_RESIDUAL_MM = 0.30
+const val MAX_RESIDUAL_TRIES = 3
 const val MAX_CALIB_RMS = 0.7
 const val MIN_CALIB_FRAMES = 20
 private val CORNERS = mapOf(44 to "top-left", 45 to "top-right", 46 to "bottom-right", 47 to "bottom-left")
@@ -276,14 +277,25 @@ private class ChalkApp(
                     else Fault("scale_missing", "Screen scale not calibrated", "calibrate the screen scale in Setup"), false)
                 backlit = true   // the lit screen is the working area
             }
-            when (val r = scanner.scan(shot, calib, ScanOptions(height, backlit, layout, store.edgeOffsetMm()))) {
+            val options = ScanOptions(height, backlit, layout, store.edgeOffsetMm())
+            // The marker residual is noisy near its limit (screen glare, a smudge beside a marker): retake the photo up to
+            // twice before reporting it. Only that fault is retried; a missing marker or part would fail again.
+            var shot2 = shot
+            var r = scanner.scan(shot2, calib, options)
+            var tries = 1
+            while (tries < MAX_RESIDUAL_TRIES && (r as? ScanOutcome.Failed)?.fault?.code?.startsWith("residual") == true) {
+                shot2 = camera.capture(); tries++
+                if (calib.settings != shot2.settings) return gate(settingsFault(calib.settings), false)
+                r = scanner.scan(shot2, calib, options)
+            }
+            when (r) {
                 is ScanOutcome.Failed -> gate(r.fault, r.fault.code.startsWith("residual"))
                 is ScanOutcome.Ok -> if (r.residualMm > MAX_RESIDUAL_MM) {
                     gate(Fault("residual", String.format(Locale.ROOT, "Residual %.2f mm > %.2f limit", r.residualMm, MAX_RESIDUAL_MM),
                         "flatten the sheet, check the light"), true)
                 } else {
                     val id = store.nextId()
-                    store.saveScan(id, shot.jpeg, metaJson(shot) { put("id", id); put("residualMm", r.residualMm); put("partHeightMm", height); put("backlit", backlit); put("layout", layout.name) }, withScanId(r.files, id))
+                    store.saveScan(id, shot2.jpeg, metaJson(shot2) { put("id", id); put("residualMm", r.residualMm); put("partHeightMm", height); put("backlit", backlit); put("layout", layout.name); put("tries", tries) }, withScanId(r.files, id))
                     residualFault = null
                     json(buildJsonObject { put("id", id) })
                 }
